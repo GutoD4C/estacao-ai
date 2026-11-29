@@ -8,6 +8,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.7.8] — 2026-11-29
+
+### Changed
+
+- A Estação I.A voltou a abrir diretamente em uma **guia normal do navegador padrão** (Google Chrome, Edge, Firefox, etc.) ao clicar no atalho ou ao concluir o instalador (`estacao-ai app`), removendo o modo janela/aplicativo isolado (`--app` / GTK3 / Tauri) e o monitor de bandeja que interceptava e minimizava janelas do navegador.
+- Atualizado o instalador Windows (`installer.iss`) e o atalho Linux (`.desktop`) para abrir diretamente no navegador padrão, mantendo o servidor local (`127.0.0.1:49374`) silencioso em segundo plano.
+
 ## [1.7.7] — 2026-11-27
 
 ### Fixed

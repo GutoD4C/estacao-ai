@@ -2,12 +2,11 @@
 Type=Application
 Version=1.0
 Name=Estação-ai
-GenericName=Estação Orbital de IA
-Comment=Ambiente multi-agentes de IA com memória por projeto e memória global
+GenericName=Estação I.A (Navegador)
+Comment=Abre a Estação I.A em uma aba normal do seu navegador padrão
 Exec=estacao-ai app
 Icon=estacao-ai
 Terminal=false
 Categories=Development;IDE;Utility;
 Keywords=AI;IA;Agents;Memory;Claude;Codex;Gemini;Estacao;
 StartupNotify=true
-StartupWMClass=EstacaoAI

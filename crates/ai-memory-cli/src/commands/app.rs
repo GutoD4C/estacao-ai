@@ -1,20 +1,19 @@
-//! Desktop application launcher (`estacao-ai app`).
+//! Local launcher (`estacao-ai app`) that ensures the background server is
+//! running and opens Estação I.A as a normal tab in the default web browser.
 //!
-//! Zero-command turnkey desktop experience for `.deb`, `.AppImage`, and
-//! Windows 10 & 11 `.exe`:
+//! Zero-command turnkey experience for `.deb`, `.AppImage`, and Windows 10 & 11
+//! `.exe`:
 //! 1. On Windows, if launched from outside `%LOCALAPPDATA%\Programs\estacao-ai`
 //!    (e.g. double-clicked directly from `Downloads`), self-installs the
-//!    binary, adds it to the user `PATH`, and creates Desktop & Start Menu
-//!    shortcuts (`Estação-ai.lnk`).
+//!    binary and creates Desktop & Start Menu shortcuts (`Estação-ai.lnk`).
 //! 2. On first launch on any OS, automatically runs `estacao-ai setup --yes`
 //!    to initialize the database, wiki, MCP servers, hooks, skills, and the
 //!    per-user background service without requiring any terminal commands.
 //! 3. Ensures the local server (`serve --transport http --enable-web`) is
-//!    running, auto-configures the detected AI models (Projetos + Chat +
-//!    default "Conversas" room) if none exist yet, and opens the standalone
-//!    desktop application window.
+//!    running and opens `http://127.0.0.1:49374/web/chat` as a normal browser
+//!    tab (never in isolated `--app` window mode and without touching or
+//!    minimizing other browser windows).
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -26,7 +25,7 @@ use crate::config::Config;
 
 const AUTO_SETUP_MARKER: &str = ".auto-setup-v1";
 
-pub async fn run(config: &Config, args: AppArgs, config_path: Option<&Path>) -> Result<()> {
+pub async fn run(config: &Config, args: AppArgs, _config_path: Option<&Path>) -> Result<()> {
     let _ = std::fs::create_dir_all(&config.data_dir);
 
     #[cfg(windows)]
@@ -65,7 +64,7 @@ pub async fn run(config: &Config, args: AppArgs, config_path: Option<&Path>) -> 
 
     if already_running {
         if !args.no_open {
-            launch_desktop_shell_or_restore(&app_url, &config.data_dir, &exe_path, config_path);
+            open_desktop_window(&app_url, &config.data_dir);
         }
         println!("Estação-ai ativa em: {app_url}");
         return Ok(());
@@ -80,7 +79,7 @@ pub async fn run(config: &Config, args: AppArgs, config_path: Option<&Path>) -> 
                 .await
                 .is_ok_and(|r| r.status().is_success())
             {
-                launch_desktop_shell_or_restore(&app_url, &config.data_dir, &exe_path, config_path);
+                open_desktop_window(&app_url, &config.data_dir);
                 println!("Estação-ai ativa em: {app_url}");
                 return Ok(());
             }
@@ -91,8 +90,6 @@ pub async fn run(config: &Config, args: AppArgs, config_path: Option<&Path>) -> 
     let poll_health = health_url.clone();
     let launch_url = app_url.clone();
     let data_dir = config.data_dir.clone();
-    let tray_exe = exe_path.clone();
-    let tray_cfg = config_path.map(Path::to_path_buf);
     let no_open = args.no_open;
     tokio::spawn(async move {
         for _ in 0..60 {
@@ -104,12 +101,7 @@ pub async fn run(config: &Config, args: AppArgs, config_path: Option<&Path>) -> 
                 .is_ok_and(|r| r.status().is_success())
             {
                 if !no_open {
-                    launch_desktop_shell_or_restore(
-                        &launch_url,
-                        &data_dir,
-                        &tray_exe,
-                        tray_cfg.as_deref(),
-                    );
+                    open_desktop_window(&launch_url, &data_dir);
                 }
                 break;
             }
@@ -192,7 +184,7 @@ fn ensure_windows_self_install() -> PathBuf {
                  $lnk.TargetPath = '{exe_str}'; \
                  $lnk.Arguments = 'app'; \
                  $lnk.IconLocation = '{exe_str},0'; \
-                 $lnk.Description = 'Estação-ai — Estação Orbital de IA'; \
+                 $lnk.Description = 'Abrir Estação I.A no navegador'; \
                  $lnk.Save(); \
                }} \
              }}"
@@ -242,42 +234,13 @@ fn build_desktop_target_url(url: &str, data_dir: &Path) -> String {
     target
 }
 
-fn launch_desktop_shell_or_restore(
-    url: &str,
-    data_dir: &Path,
-    exe_path: &Path,
-    config_path: Option<&Path>,
-) {
-    let target = build_desktop_target_url(url, data_dir);
-    // 1. Prefer the native Tauri desktop binary (`estacao-ai-desktop`) when present.
-    if launch_native_desktop_shell() {
-        super::windows_tray::ensure_detached_tray(data_dir, exe_path, config_path);
-        return;
-    }
-    // 2. On Linux, prefer the native GTK3 + WebKit2 desktop window integrated with the system tray.
-    if super::windows_tray::launch_linux_native_app(&target, data_dir, exe_path, config_path) {
-        return;
-    }
-    // 3. Otherwise ensure tray and restore/launch isolated frameless Chromium app window.
-    super::windows_tray::ensure_detached_tray(data_dir, exe_path, config_path);
-    if super::windows_tray::restore_if_running(data_dir) {
-        return;
-    }
-    open_desktop_window(url, data_dir);
-}
-
+/// Opens the Estação I.A panel directly as a normal tab in the system's default
+/// web browser (Google Chrome, Edge, Firefox, etc.), without isolated app-mode
+/// windows or tray hooks that interfere with the browser.
 pub fn open_desktop_window(url: &str, data_dir: &Path) {
     let target = build_desktop_target_url(url, data_dir);
     let url = target.as_str();
-    // 1. Prefer the native Tauri desktop binary (`estacao-ai-desktop`) when present.
-    if launch_native_desktop_shell() {
-        return;
-    }
-    // 2. Otherwise open an isolated frameless desktop app window (no browser tabs/address bar).
-    if launch_isolated_app_window(url, data_dir) {
-        return;
-    }
-    // 3. Final fallback if no desktop shell or Chromium app-mode binary is available.
+
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -312,38 +275,6 @@ pub fn open_desktop_window(url: &str, data_dir: &Path) {
     }
 }
 
-fn launch_native_desktop_shell() -> bool {
-    let bin_name = if cfg!(windows) {
-        "estacao-ai-desktop.exe"
-    } else {
-        "estacao-ai-desktop"
-    };
-    let mut candidates = Vec::new();
-    if let Ok(me) = std::env::current_exe()
-        && let Some(dir) = me.parent()
-    {
-        candidates.push(dir.join(bin_name));
-    }
-    candidates.push(PathBuf::from(bin_name));
-
-    for cand in candidates {
-        let mut cmd = Command::new(&cand);
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        if cmd.spawn().is_ok() {
-            return true;
-        }
-    }
-    false
-}
-
 fn start_windows_service_host(exe_path: &Path, data_dir: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -369,157 +300,18 @@ fn start_windows_service_host(exe_path: &Path, data_dir: &Path) -> bool {
     }
 }
 
-fn launch_isolated_app_window(url: &str, data_dir: &Path) -> bool {
-    let profile_dir = data_dir.join("desktop-app-profile");
-    let _ = std::fs::create_dir_all(&profile_dir);
-    let app_arg = format!("--app={url}");
-    let profile_arg = format!("--user-data-dir={}", profile_dir.display());
-
-    let browsers = isolated_app_browser_candidates(&profile_dir);
-    for bin in browsers {
-        let mut cmd = Command::new(&bin);
-        cmd.args([
-            app_arg.as_str(),
-            profile_arg.as_str(),
-            "--class=EstacaoAI",
-            "--no-first-run",
-            "--no-default-browser-check",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        if cmd.spawn().is_ok() {
-            return true;
-        }
-    }
-    false
-}
-
-fn isolated_app_browser_candidates(profile_dir: &Path) -> Vec<OsString> {
-    #[cfg(target_os = "linux")]
-    {
-        let _ = profile_dir;
-        [
-            "google-chrome",
-            "google-chrome-stable",
-            "chromium",
-            "chromium-browser",
-            "brave-browser",
-            "microsoft-edge",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect()
-    }
-    #[cfg(windows)]
-    {
-        let env_roots = [
-            std::env::var_os("ProgramFiles(x86)").map(PathBuf::from),
-            std::env::var_os("ProgramFiles").map(PathBuf::from),
-            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
-        ];
-        windows_chromium_candidates(profile_dir, &env_roots)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = profile_dir;
-        [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect()
-    }
-}
-
-#[cfg(any(windows, test))]
-fn windows_chromium_candidates(profile_dir: &Path, roots: &[Option<PathBuf>]) -> Vec<OsString> {
-    let mut out: Vec<OsString> = Vec::new();
-    let mut push_unique = |cand: OsString| {
-        if !out.contains(&cand) {
-            out.push(cand);
-        }
-    };
-
-    // Preserve the Chromium binary that already owns `desktop-app-profile` when present.
-    if let Ok(raw) = std::fs::read_to_string(profile_dir.join("Last Browser")) {
-        let recorded = raw.trim_matches(|c: char| c.is_whitespace() || c == '\0');
-        if !recorded.is_empty() {
-            let path = PathBuf::from(recorded);
-            if path.is_file() {
-                push_unique(path.into_os_string());
-            }
-        }
-    }
-
-    let relative_bins = [
-        r"Microsoft\Edge\Application\msedge.exe",
-        r"Google\Chrome\Application\chrome.exe",
-        r"BraveSoftware\Brave-Browser\Application\brave.exe",
-    ];
-    for rel in relative_bins {
-        for root in roots.iter().flatten() {
-            let cand = root.join(rel);
-            if cand.is_file() {
-                push_unique(cand.into_os_string());
-            }
-        }
-    }
-
-    for bare in ["msedge.exe", "chrome.exe", "brave.exe"] {
-        push_unique(OsString::from(bare));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use super::windows_chromium_candidates;
-    use std::ffi::OsString;
-    use std::path::PathBuf;
+    use super::build_desktop_target_url;
 
     #[test]
-    fn windows_candidates_discover_full_paths_and_last_browser() {
+    fn desktop_target_url_enrolls_local_ticket_and_leaves_remote_untouched() {
         let tmp = tempfile::tempdir().unwrap();
-        let pf86 = tmp.path().join("pf86");
-        let pf = tmp.path().join("pf");
-        let profile = tmp.path().join("desktop-app-profile");
-        std::fs::create_dir_all(&profile).unwrap();
+        let local = build_desktop_target_url("http://127.0.0.1:49374/web/chat", tmp.path());
+        assert!(local.starts_with("http://127.0.0.1:49374/web/chat#estacao-vinculo="));
+        assert!(tmp.path().join(".nostr-desktop").is_file());
 
-        let edge = pf86.join(r"Microsoft\Edge\Application\msedge.exe");
-        let chrome = pf.join(r"Google\Chrome\Application\chrome.exe");
-        std::fs::create_dir_all(edge.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(chrome.parent().unwrap()).unwrap();
-        std::fs::write(&edge, b"").unwrap();
-        std::fs::write(&chrome, b"").unwrap();
-
-        std::fs::write(
-            profile.join("Last Browser"),
-            format!("{}\0", chrome.display()),
-        )
-        .unwrap();
-
-        let found = windows_chromium_candidates(&profile, &[Some(pf86), Some(pf), None]);
-        assert_eq!(found[0], chrome.as_os_str());
-        assert_eq!(found[1], edge.as_os_str());
-        assert_eq!(
-            found
-                .iter()
-                .filter(|entry| *entry == chrome.as_os_str())
-                .count(),
-            1
-        );
-        assert!(found.contains(&OsString::from("msedge.exe")));
-        assert!(found.contains(&OsString::from("chrome.exe")));
-        assert!(found.contains(&OsString::from("brave.exe")));
-        assert!(!found.contains(&PathBuf::from("nonexistent.exe").into_os_string()));
+        let remote = build_desktop_target_url("https://example.com/web/chat", tmp.path());
+        assert_eq!(remote, "https://example.com/web/chat");
     }
 }

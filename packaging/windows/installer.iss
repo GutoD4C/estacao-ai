@@ -2,7 +2,7 @@
 ; Instala e configura tudo automaticamente (MCP, hooks, skills, serviço de login,
 ; modelos locais e atalhos na Área de Trabalho / Menu Iniciar) sem precisar de comandos.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.7.7"
+  #define MyAppVersion "1.7.8"
 #endif
 
 [Setup]
@@ -40,12 +40,12 @@ Source: "..\..\hooks\*"; DestDir: "{app}\hooks"; Flags: ignoreversion recursesub
 Source: "..\..\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Estação-ai"; Filename: "{app}\estacao-ai.exe"; Parameters: "app"; IconFilename: "{app}\estacao-ai.ico"; Comment: "Abrir a aplicação Estação-ai"
-Name: "{autodesktop}\Estação-ai"; Filename: "{app}\estacao-ai.exe"; Parameters: "app"; IconFilename: "{app}\estacao-ai.ico"; Comment: "Abrir a aplicação Estação-ai"
+Name: "{group}\Estação-ai"; Filename: "{app}\estacao-ai.exe"; Parameters: "app"; IconFilename: "{app}\estacao-ai.ico"; Comment: "Abrir Estação I.A no navegador"
+Name: "{autodesktop}\Estação-ai"; Filename: "{app}\estacao-ai.exe"; Parameters: "app"; IconFilename: "{app}\estacao-ai.ico"; Comment: "Abrir Estação I.A no navegador"
 
 [Run]
-; O iniciador configura a primeira execução e abre o navegador padrão.
-Filename: "{app}\estacao-ai.exe"; Parameters: "app"; Description: "Abrir Estação I.A"; Flags: nowait postinstall skipifsilent runhidden
+; O iniciador configura a primeira execução e abre a Estação I.A em uma guia do navegador padrão.
+Filename: "{app}\estacao-ai.exe"; Parameters: "app"; Description: "Abrir Estação I.A no navegador"; Flags: nowait postinstall skipifsilent runhidden
 
 [Code]
 var

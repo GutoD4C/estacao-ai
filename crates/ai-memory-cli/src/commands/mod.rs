@@ -125,6 +125,7 @@ pub mod uninstall;
 pub mod upgrade;
 pub mod user;
 pub mod user_service;
+#[allow(dead_code)]
 pub(crate) mod windows_tray;
 pub mod workstream_search;
 pub mod workstreams;
