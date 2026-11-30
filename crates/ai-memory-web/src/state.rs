@@ -19,6 +19,8 @@ pub struct WebState {
     pub(crate) station: Arc<std::sync::OnceLock<Arc<crate::estacao::estado::Estacao>>>,
     /// Optional shutdown notifier wired by `serve` so self-updates can stop cleanly.
     pub(crate) shutdown: Arc<std::sync::OnceLock<Arc<tokio::sync::Notify>>>,
+    /// Configured LLM providers shared with the autonomous `.lua` kernel.
+    pub(crate) llm_providers: Arc<std::sync::OnceLock<ai_memory_llm::LlmProviders>>,
     /// Safe effective startup configuration; absent for unwired embedders.
     pub runtime: Option<crate::features::RuntimeFeatures>,
     /// Read-only SQLite pool — drives FTS5 search, page metadata,
@@ -48,6 +50,7 @@ impl WebState {
         Self {
             station: Default::default(),
             shutdown: Default::default(),
+            llm_providers: Default::default(),
             runtime: None,
             reader,
             wiki,
@@ -61,6 +64,17 @@ impl WebState {
     /// Attach a shutdown notifier invoked when the desktop UI triggers a self-update exit.
     pub fn attach_shutdown(&self, notify: Arc<tokio::sync::Notify>) {
         let _ = self.shutdown.set(notify);
+    }
+
+    /// Attach configured server LLM providers for the autonomous `.lua` kernel.
+    pub fn attach_llm_providers(&self, providers: ai_memory_llm::LlmProviders) {
+        let _ = self.llm_providers.set(providers);
+    }
+
+    /// Return attached server LLM providers when running inside a full server.
+    #[must_use]
+    pub fn llm_providers(&self) -> Option<&ai_memory_llm::LlmProviders> {
+        self.llm_providers.get()
     }
 
     /// Signal the hosting HTTP server to drain and exit cleanly.

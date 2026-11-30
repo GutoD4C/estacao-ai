@@ -190,6 +190,18 @@ pub(crate) fn station(state: Arc<WebState>) -> Router {
                     )
                     .route("/estacao/api/acao", post(crate::estacao::api_acao))
                     .route("/estacao/api/terminal", post(crate::estacao::api_terminal))
+                    .route(
+                        "/estacao/api/kernel",
+                        get(crate::estacao::api_kernel_estado),
+                    )
+                    .route(
+                        "/estacao/api/kernel/executar",
+                        post(crate::estacao::api_kernel_executar),
+                    )
+                    .route(
+                        "/estacao/api/kernel/config",
+                        post(crate::estacao::api_kernel_config),
+                    )
                     .route_layer(axum::middleware::from_fn_with_state(
                         state.clone(),
                         crate::estacao::nostr::exigir_sessao,

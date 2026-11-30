@@ -35,7 +35,9 @@ import { cookie } from "./estacao-cookie.js";
   function reqJson(url, opts) {
     return fetch(url, Object.assign({ credentials: "same-origin", cache: "no-store" }, opts || {})).then(function (r) {
       if (r.status === 401 || r.headers.has("x-estacao-login")) {
-        throw new Error("Conecte sua conta Nostr em Chats ou Projetos para exportar/importar memórias.");
+        var err = new Error("Conecte sua conta Nostr em Chats ou Projetos para exportar/importar memórias.");
+        err.authRequired = true;
+        throw err;
       }
       if (!r.ok) {
         return r.text().then(function (t) {
@@ -79,6 +81,7 @@ import { cookie } from "./estacao-cookie.js";
   var statusMsg = null;
   var statusOk = true;
   var ocupado = false;
+  var authRequired = false;
 
   function definirStatus(ok, texto) {
     statusOk = ok;
@@ -126,18 +129,47 @@ import { cookie } from "./estacao-cookie.js";
   function abrirDialogo(titulo, renderConteudo) {
     var prev = document.getElementById("estacao-mem-modal");
     if (prev) prev.remove();
+    var opener = document.activeElement;
     function fechar() {
       overlay.remove();
       document.removeEventListener("keydown", onKey);
+      if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
+    }
+    function trapTab(ev) {
+      var focaveis = Array.from(card.querySelectorAll("button:not([disabled]),[href],input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])"));
+      if (!focaveis.length) return;
+      var primeiro = focaveis[0];
+      var ultimo = focaveis[focaveis.length - 1];
+      if (ev.shiftKey && document.activeElement === primeiro) {
+        ev.preventDefault();
+        ultimo.focus();
+      } else if (!ev.shiftKey && document.activeElement === ultimo) {
+        ev.preventDefault();
+        primeiro.focus();
+      }
     }
     function onKey(ev) {
-      if (ev.key === "Escape") fechar();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        fechar();
+      } else if (ev.key === "Tab") {
+        trapTab(ev);
+      }
     }
     document.addEventListener("keydown", onKey);
+    var closeBtn = h("button", {
+      type: "button",
+      class: "rounded-md px-2.5 py-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 shrink-0",
+      "aria-label": "Fechar",
+      texto: "✕",
+      onclick: fechar
+    });
+    var bodyEl = h("div", { class: "flex-1 min-h-0 overflow-y-auto p-5 space-y-4" });
+    var footerEl = h("div", { class: "hidden shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-5 py-3" });
     var card = h(
       "div",
       {
-        class: "max-w-3xl w-full max-h-[88vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4 text-sm text-slate-800 dark:text-slate-100",
+        class: "my-auto flex flex-col max-h-[88vh] w-full max-w-3xl rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl text-sm text-slate-800 dark:text-slate-100 overflow-hidden",
         role: "dialog",
         "aria-modal": "true",
         "aria-label": titulo,
@@ -146,33 +178,43 @@ import { cookie } from "./estacao-cookie.js";
         }
       },
       [
-        h("div", { class: "flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3" }, [
-          h("h2", { class: "text-base font-semibold", texto: titulo }),
-          h("button", {
-            type: "button",
-            class: "rounded-md px-2.5 py-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800",
-            "aria-label": "Fechar",
-            texto: "✕",
-            onclick: fechar
-          })
-        ])
+        h("div", { class: "shrink-0 flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3.5" }, [
+          h("h2", { class: "text-base font-semibold min-w-0 truncate", texto: titulo }),
+          closeBtn
+        ]),
+        bodyEl,
+        footerEl
       ]
     );
     var overlay = h(
       "div",
       {
         id: "estacao-mem-modal",
-        class: "fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4",
+        class: "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 sm:p-4",
         onclick: fechar
       },
       [card]
     );
-    renderConteudo(card, fechar);
+    function setFooter(itens) {
+      footerEl.replaceChildren();
+      (itens || []).forEach(function (it) {
+        if (it != null) footerEl.append(it);
+      });
+      footerEl.classList.toggle("hidden", footerEl.childElementCount === 0);
+    }
+    renderConteudo(bodyEl, fechar, setFooter);
     document.body.appendChild(overlay);
+    var primeiroFoco = bodyEl.querySelector("input:not([disabled]):not([type=hidden]),select:not([disabled]),button:not([disabled])") || closeBtn;
+    setTimeout(function () {
+      if (primeiroFoco && !card.contains(document.activeElement)) primeiroFoco.focus();
+    }, 0);
   }
 
   function abrirModalInspecionar(escopo) {
-    abrirDialogo("Inspecionar memória · " + escopo, function (card) {
+    abrirDialogo("Inspecionar memória · " + escopo, function (card, fechar, setFooter) {
+      setFooter([
+        h("button", { type: "button", class: "rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800", texto: "Fechar", onclick: fechar })
+      ]);
       var corpo = h("div", { class: "space-y-3" }, [
         h("p", { class: "text-slate-500", texto: "Carregando grafo de conhecimento, páginas e revisões…" })
       ]);
@@ -213,7 +255,7 @@ import { cookie } from "./estacao-cookie.js";
           var filtro = h("input", {
             type: "search",
             placeholder: "Filtrar páginas por título, caminho ou tipo…",
-            class: "w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+            class: "w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 px-3 py-2 text-xs"
           });
           var lista = h("div", { class: "space-y-2 max-h-80 overflow-y-auto pr-1" });
           function renderLista() {
@@ -258,12 +300,12 @@ import { cookie } from "./estacao-cookie.js";
   }
 
   function abrirModalImportar() {
-    abrirDialogo("Importar memória de outro computador", function (card, fechar) {
+    abrirDialogo("Importar memória de outro computador", function (card, fechar, setFooter) {
       var pacote = null;
       var selecionados = new Set();
       var erroEl = h("p", { class: "hidden rounded-md bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300" });
       var previewEl = h("div", { class: "space-y-3" });
-      var modoSel = h("select", { class: "w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs" }, [
+      var modoSel = h("select", { class: "w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 px-3 py-2 text-xs" }, [
         h("option", { value: "mesclar", texto: "Mesclar (mantém a memória atual e adiciona/atualiza páginas, grafo e revisões do arquivo)" }),
         h("option", { value: "substituir", texto: "Substituir (recria do zero cada projeto selecionado; default/_global sempre mescla)" })
       ]);
@@ -284,8 +326,12 @@ import { cookie } from "./estacao-cookie.js";
         }
       }
 
+      if (authRequired) {
+        mostrarErro("Conecte sua conta Nostr em Chats ou Projetos antes de importar memórias.");
+      }
+
       function atualizarBotao() {
-        btnImp.disabled = !pacote || selecionados.size === 0;
+        btnImp.disabled = authRequired || !pacote || selecionados.size === 0;
         btnImp.textContent = "Importar selecionadas (" + selecionados.size + ")";
       }
 
@@ -301,7 +347,7 @@ import { cookie } from "./estacao-cookie.js";
           totRev += (pr.revisoes_aprendizado || []).filter(function (r) { return !r.status || r.status === "pending"; }).length;
         });
 
-        var master = h("input", { type: "checkbox", class: "rounded" });
+        var master = h("input", { type: "checkbox", class: "rounded shrink-0" });
         master.checked = selecionados.size === pacote.projetos.length && pacote.projetos.length > 0;
         master.addEventListener("change", function () {
           selecionados.clear();
@@ -312,7 +358,7 @@ import { cookie } from "./estacao-cookie.js";
 
         var lista = h("div", { class: "space-y-2 max-h-64 overflow-y-auto pr-1" });
         pacote.projetos.forEach(function (pr) {
-          var chk = h("input", { type: "checkbox", class: "rounded" });
+          var chk = h("input", { type: "checkbox", class: "rounded shrink-0" });
           chk.checked = selecionados.has(pr.escopo);
           chk.addEventListener("change", function () {
             if (chk.checked) selecionados.add(pr.escopo);
@@ -327,9 +373,9 @@ import { cookie } from "./estacao-cookie.js";
           lista.append(
             h("div", { class: "rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5" }, [
               h("div", { class: "flex flex-wrap items-center justify-between gap-2" }, [
-                h("label", { class: "inline-flex items-center gap-2 font-medium text-xs cursor-pointer" }, [
+                h("label", { class: "inline-flex items-center gap-2 font-medium text-xs cursor-pointer min-w-0" }, [
                   chk,
-                  h("span", { class: "font-mono", texto: pr.escopo })
+                  h("span", { class: "font-mono break-all", texto: pr.escopo })
                 ]),
                 h("div", { class: "flex flex-wrap gap-1.5 text-[11px]" }, [
                   h("span", { class: "rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5", texto: pags.length + " pág." }),
@@ -342,7 +388,7 @@ import { cookie } from "./estacao-cookie.js";
               ]),
               pags.length
                 ? h("details", { class: "text-xs" }, [
-                    h("summary", { class: "cursor-pointer text-slate-500", texto: "Ver páginas (" + pags.length + ")" + (revs.length ? " e revisões (" + revs.length + ")" : "") }),
+                    h("summary", { class: "cursor-pointer text-slate-500 dark:text-slate-400", texto: "Ver páginas (" + pags.length + ")" + (revs.length ? " e revisões (" + revs.length + ")" : "") }),
                     h("div", { class: "mt-1.5 space-y-1 max-h-36 overflow-y-auto" }, pags.slice(0, 60).map(function (pg) {
                       return h("div", { class: "flex justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300" }, [
                         h("span", { class: "truncate", texto: pg.title || pg.path }),
@@ -379,10 +425,10 @@ import { cookie } from "./estacao-cookie.js";
       var input = h("input", {
         type: "file",
         accept: ".json,application/json",
-        class: "block w-full text-xs file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-medium"
+        class: "block w-full text-xs text-slate-700 dark:text-slate-200 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 dark:file:text-slate-200"
       });
       input.addEventListener("change", function () {
-        mostrarErro("");
+        mostrarErro(authRequired ? "Conecte sua conta Nostr em Chats ou Projetos antes de importar memórias." : "");
         var arq = input.files && input.files[0];
         if (!arq) return;
         arq.text().then(function (txt) {
@@ -406,6 +452,47 @@ import { cookie } from "./estacao-cookie.js";
         });
       });
 
+      async function enviarLote(escolhidosLote, modoLote, incluirAprendizado) {
+        var pacoteLote = Object.assign({}, pacote, {
+          projetos: escolhidosLote,
+          aprendizado_estacao: incluirAprendizado ? pacote.aprendizado_estacao : undefined
+        });
+        var payloadJson = JSON.stringify({
+          pacote: pacoteLote,
+          selecionar: escolhidosLote.map(function (p) { return p.escopo; }),
+          modo: modoLote
+        });
+        if (payloadJson.length > 8 * 1024 * 1024 && escolhidosLote.length > 1) {
+          var pTot = 0, pagTot = 0, revTot = 0;
+          for (var i = 0; i < escolhidosLote.length; i++) {
+            btnImp.textContent = "Importando " + (i + 1) + "/" + escolhidosLote.length + "…";
+            var fatia = Object.assign({}, pacote, {
+              projetos: [escolhidosLote[i]],
+              aprendizado_estacao: incluirAprendizado && i === 0 ? pacote.aprendizado_estacao : undefined
+            });
+            var res = await reqJson("estacao/api/memorias/importar", {
+              method: "POST",
+              headers: hdrs(true),
+              body: JSON.stringify({ pacote: fatia, selecionar: [escolhidosLote[i].escopo], modo: modoLote })
+            });
+            pTot += res.projetos_importados || 0;
+            pagTot += res.paginas_importadas || 0;
+            revTot += res.revisoes_importadas || 0;
+          }
+          return { pTot: pTot, pagTot: pagTot, revTot: revTot };
+        }
+        var resUnico = await reqJson("estacao/api/memorias/importar", {
+          method: "POST",
+          headers: hdrs(true),
+          body: payloadJson
+        });
+        return {
+          pTot: resUnico.projetos_importados || 0,
+          pagTot: resUnico.paginas_importadas || 0,
+          revTot: resUnico.revisoes_importadas || 0
+        };
+      }
+
       btnImp.addEventListener("click", async function () {
         if (!pacote || !selecionados.size) return;
         mostrarErro("");
@@ -413,36 +500,31 @@ import { cookie } from "./estacao-cookie.js";
         try {
           var escolhidos = pacote.projetos.filter(function (p) { return selecionados.has(p.escopo); });
           var modo = modoSel.value;
-          var pacoteFiltrado = Object.assign({}, pacote, { projetos: escolhidos });
-          var payloadJson = JSON.stringify({ pacote: pacoteFiltrado, selecionar: Array.from(selecionados), modo: modo });
           var totalProjs = 0, totalPags = 0, totalRevs = 0;
+          btnImp.textContent = "Importando…";
 
-          if (payloadJson.length > 8 * 1024 * 1024 && escolhidos.length > 1) {
-            for (var i = 0; i < escolhidos.length; i++) {
-              btnImp.textContent = "Importando " + (i + 1) + "/" + escolhidos.length + "…";
-              var fatia = Object.assign({}, pacote, {
-                projetos: [escolhidos[i]],
-                aprendizado_estacao: i === 0 ? pacote.aprendizado_estacao : undefined
-              });
-              var res = await reqJson("estacao/api/memorias/importar", {
-                method: "POST",
-                headers: hdrs(true),
-                body: JSON.stringify({ pacote: fatia, selecionar: [escolhidos[i].escopo], modo: modo })
-              });
-              totalProjs += res.projetos_importados || 0;
-              totalPags += res.paginas_importadas || 0;
-              totalRevs += res.revisoes_importadas || 0;
+          if (modo === "substituir") {
+            var globais = escolhidos.filter(function (p) { return p.escopo === "default/_global"; });
+            var projetosSub = escolhidos.filter(function (p) { return p.escopo !== "default/_global"; });
+            var aprendizadoUsado = false;
+            if (globais.length) {
+              var rGlob = await enviarLote(globais, "mesclar", true);
+              totalProjs += rGlob.pTot;
+              totalPags += rGlob.pagTot;
+              totalRevs += rGlob.revTot;
+              aprendizadoUsado = true;
+            }
+            if (projetosSub.length) {
+              var rSub = await enviarLote(projetosSub, "substituir", !aprendizadoUsado);
+              totalProjs += rSub.pTot;
+              totalPags += rSub.pagTot;
+              totalRevs += rSub.revTot;
             }
           } else {
-            btnImp.textContent = "Importando…";
-            var resUnico = await reqJson("estacao/api/memorias/importar", {
-              method: "POST",
-              headers: hdrs(true),
-              body: payloadJson
-            });
-            totalProjs = resUnico.projetos_importados || 0;
-            totalPags = resUnico.paginas_importadas || 0;
-            totalRevs = resUnico.revisoes_importadas || 0;
+            var rAll = await enviarLote(escolhidos, modo, true);
+            totalProjs = rAll.pTot;
+            totalPags = rAll.pagTot;
+            totalRevs = rAll.revTot;
           }
 
           fechar();
@@ -470,12 +552,12 @@ import { cookie } from "./estacao-cookie.js";
         }),
         input,
         erroEl,
-        previewEl,
-        h("div", { class: "flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800" }, [
-          h("button", { type: "button", class: "rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs", texto: "Cancelar", onclick: fechar }),
-          btnImp
-        ])
+        previewEl
       );
+      setFooter([
+        h("button", { type: "button", class: "rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800", texto: "Cancelar", onclick: fechar }),
+        btnImp
+      ]);
     });
   }
 
@@ -550,12 +632,20 @@ import { cookie } from "./estacao-cookie.js";
         h("p", {
           role: "status",
           class:
-            "rounded-md px-3 py-2 text-xs " +
+            "rounded-md px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 " +
             (statusOk
               ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200"
-              : "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300"),
-          texto: statusMsg
-        })
+              : "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300")
+        }, [
+          h("span", { texto: statusMsg }),
+          authRequired
+            ? h("a", {
+                href: "chat",
+                class: "font-semibold underline hover:opacity-80 shrink-0",
+                texto: "Conectar conta Nostr em Chats →"
+              })
+            : null
+        ])
       );
     }
 
@@ -604,9 +694,9 @@ import { cookie } from "./estacao-cookie.js";
               renderPainel();
             });
             return h("div", { class: "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs" }, [
-              h("div", { class: "flex flex-wrap items-center gap-2 min-w-0" }, [
+              h("div", { class: "flex flex-wrap items-center gap-2 min-w-0 flex-1" }, [
                 chk,
-                h("strong", { class: "font-mono", texto: s.escopo }),
+                h("strong", { class: "font-mono break-all", texto: s.escopo }),
                 h("span", { class: "text-slate-500", texto: s.paginas + " pág. · " + s.entidades + " ent. · " + s.relacoes + " rel. · " + s.revisoes_pendentes + " rev." }),
                 s.global ? h("span", { class: "rounded-full bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 text-[11px] text-blue-700 dark:text-blue-300", texto: "Global" }) : null
               ]),
@@ -648,10 +738,12 @@ import { cookie } from "./estacao-cookie.js";
   function carregarResumo() {
     reqJson("estacao/api/memorias/resumo", { headers: hdrs(false) })
       .then(function (data) {
+        authRequired = false;
         resumo = data;
         renderPainel();
       })
       .catch(function (e) {
+        authRequired = Boolean(e && e.authRequired);
         definirStatus(false, e.message);
       });
   }

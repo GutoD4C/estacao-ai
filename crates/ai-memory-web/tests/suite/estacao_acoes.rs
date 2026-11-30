@@ -1809,3 +1809,86 @@ async fn aplicar_atualizacao_exige_cabecalho_ui_csrf() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn chat_responde_em_sequencia_vendo_fala_anterior() {
+    let p = painel().await;
+    let alfa = p
+        .agente(
+            "Alfa",
+            "sh -c 'cat >/dev/null; echo FALOU_ALFA'",
+            json!({ "grupo": "chat" }),
+        )
+        .await;
+    let beta = p
+        .agente(
+            "Beta",
+            "sh -c 'if grep -q FALOU_ALFA; then echo FALOU_BETA_VIU_ALFA; else echo FALOU_BETA_SEM_ALFA; fi'",
+            json!({ "grupo": "chat" }),
+        )
+        .await;
+    let gama = p
+        .agente(
+            "Gama",
+            "sh -c 'in=$(cat); if echo \"$in\" | grep -q FALOU_ALFA && echo \"$in\" | grep -q FALOU_BETA_VIU_ALFA; then echo FALOU_GAMA_VIU_AMBOS; else echo FALOU_GAMA_FALTOU; fi'",
+            json!({ "grupo": "chat" }),
+        )
+        .await;
+
+    let sala = p
+        .id(json!({
+            "tipo": "salvar_projeto",
+            "projeto": {
+                "id": "",
+                "nome": "Sala Sequencial",
+                "eh_chat": true,
+                "agentes": [alfa, beta, gama]
+            }
+        }))
+        .await;
+
+    p.ok(json!({
+        "tipo": "enviar",
+        "projeto": sala,
+        "canal": "geral",
+        "texto": "Conversem em ordem"
+    }))
+    .await;
+
+    // Logo após enviar, apenas o primeiro agente deve estar pensando (nunca todos ao mesmo tempo).
+    let inicial = p.estado().await;
+    let pensando_inicial: Vec<_> = mensagens(&inicial, &sala)
+        .into_iter()
+        .filter(|m| m["estado"] == "pensando")
+        .collect();
+    assert!(
+        pensando_inicial.len() <= 1,
+        "apenas um agente deve pensar por vez, encontrados: {pensando_inicial:?}"
+    );
+
+    let final_state = p
+        .esperar("três falas sequenciais", |e| {
+            respostas_prontas(e, &sala, 3)
+        })
+        .await;
+    let msgs = mensagens(&final_state, &sala);
+    let autores: Vec<_> = msgs.iter().filter_map(|m| m["autor"].as_str()).collect();
+    assert_eq!(autores, ["voce", &alfa, &beta, &gama]);
+    assert!(msgs[1]["texto"].as_str().unwrap().contains("FALOU_ALFA"));
+    assert!(
+        msgs[2]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("FALOU_BETA_VIU_ALFA"),
+        "Beta deve receber a fala de Alfa no prompt: {:?}",
+        msgs[2]["texto"]
+    );
+    assert!(
+        msgs[3]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("FALOU_GAMA_VIU_AMBOS"),
+        "Gama deve receber as falas de Alfa e Beta no prompt: {:?}",
+        msgs[3]["texto"]
+    );
+}

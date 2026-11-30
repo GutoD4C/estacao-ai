@@ -588,13 +588,53 @@
     });
 
     const listWrap = el("div", "eg-insp-links");
-    const listTitle = el("div", "eg-insp-subtitle", "Conexões diretas");
-    listWrap.append(listTitle);
-
     const neighborNodes = Array.from(node.neighbors)
       .map((id) => nodeByIdx.get(id))
       .filter((nb) => nb && isNodeVisible(nb))
       .sort((a, b) => b.degree - a.degree || a.label.localeCompare(b.label));
+
+    if (node.kind === "Projeto" || node.kind === "Memória" || node.kind === "Chat") {
+      const learningKinds = new Set(["Conceito", "Decisão", "Regra", "Alerta", "Aprendizado", "Otimização", "Unificação"]);
+      const learned = neighborNodes.filter((nb) => learningKinds.has(nb.kind));
+      // Também coleta aprendizados em 2 saltos (Projeto -> Memória/Relatório -> Conceito/Aprendizado).
+      const hop2 = new Set(learned);
+      for (const nb of neighborNodes) {
+        if (nb.kind === "Memória" || nb.kind === "Otimização" || nb.kind === "Unificação") {
+          for (const sid of nb.neighbors) {
+            const sub = nodeByIdx.get(sid);
+            if (sub && sub.idx !== node.idx && isNodeVisible(sub) && learningKinds.has(sub.kind)) {
+              hop2.add(sub);
+            }
+          }
+        }
+      }
+      const learnedList = Array.from(hop2).slice(0, 12);
+      if (learnedList.length) {
+        const learnTitle = el("div", "eg-insp-subtitle", `O que está sendo aprendido (${learnedList.length})`);
+        listWrap.append(learnTitle);
+        for (const nb of learnedList) {
+          const nbBtn = document.createElement("button");
+          nbBtn.type = "button";
+          nbBtn.className = "eg-insp-neighbor";
+          const ndot = el("span", "eg-chip-dot");
+          ndot.style.background = nb.color;
+          const ntext = el("span", "eg-insp-neighbor-text", nb.label);
+          const nkind = el("span", "eg-insp-neighbor-kind", nb.kind);
+          nbBtn.append(ndot, ntext, nkind);
+          nbBtn.addEventListener("click", () => {
+            state.selectedIdx = nb.idx;
+            state.camX = nb.x;
+            state.camY = nb.y;
+            state.zoom = Math.max(state.zoom, 1.15);
+            renderInspector();
+          });
+          listWrap.append(nbBtn);
+        }
+      }
+    }
+
+    const listTitle = el("div", "eg-insp-subtitle", "Conexões diretas");
+    listWrap.append(listTitle);
 
     if (!neighborNodes.length) {
       listWrap.append(el("p", "eg-insp-desc", "Nenhuma conexão visível neste filtro."));

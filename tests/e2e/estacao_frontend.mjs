@@ -1304,3 +1304,23 @@ test("estacao-grafo evita feedback loop no ResizeObserver e redesenha ao redimen
   assert.match(grafoSource, /\.eg-canvas\s*\{[^}]*position:\s*absolute;\s*inset:\s*0;/);
   assert.match(grafoSource, /if\s*\(canvas\.width\s*!==\s*bufW\s*\|\|\s*canvas\.height\s*!==\s*bufH\)\s*\{[\s\S]*draw\(\);/);
 });
+
+test("estacao-memoria gera todas as classes Tailwind no CSS e fixa rodapé do modal de importação", async () => {
+  const memSource = await readFile(new URL("estacao-memoria.js", STATIC_DIR), "utf8");
+  const twCss = await readFile(new URL("tailwind.css", STATIC_DIR), "utf8");
+  const estCss = await readFile(new URL("estacao.css", STATIC_DIR), "utf8");
+
+  const classes = new Set();
+  for (const m of memSource.matchAll(/(?:class\s*:\s*|className\s*=\s*|classList\.(?:add|remove|toggle)\()(["'])([^"']+)\1/g)) {
+    for (const tok of m[2].split(/\s+/)) {
+      if (tok) classes.add(tok);
+    }
+  }
+  const esc = (c) => c.replace(/[/:.[\]]/g, (ch) => "\\" + ch);
+  const missing = Array.from(classes).filter((c) => !twCss.includes("." + esc(c)) && !estCss.includes("." + c));
+  assert.deepEqual(missing, [], `Classes Tailwind ausentes em tailwind.css: ${missing.join(", ")}`);
+
+  assert.match(memSource, /max-h-\[88vh\]/);
+  assert.match(memSource, /flex-1 min-h-0 overflow-y-auto/);
+  assert.match(memSource, /p\.escopo === "default\/_global"[\s\S]*enviarLote\(globais,\s*"mesclar"/);
+});

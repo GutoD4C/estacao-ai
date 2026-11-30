@@ -29,6 +29,7 @@ base64.workspace = true
 nostr = { version = "0.44", default-features = false, features = ["std"] }
 uuid.workspace = true
 jiff.workspace = true
+mlua.workspace = true
 # Estação-ai: consultas de consumo e memória pelo ReaderPool::with_conn e busca YouTube via HTTP.
 reqwest.workspace = true
 rusqlite.workspace = true

@@ -1687,6 +1687,7 @@ pub async fn run(config: &Config, args: ServeArgs) -> Result<()> {
                 home_dir: config.home_dir.clone(),
                 trusted_proxy_identity: trusted_proxy_identity_enabled(&config.auth),
             });
+            let web_llm_providers = llm_providers.clone();
             let admin = admin_router_with_sweep_tuning(
                 AdminState {
                     ingest_metrics: ingest_metrics.clone(),
@@ -1925,6 +1926,7 @@ pub async fn run(config: &Config, args: ServeArgs) -> Result<()> {
             let app_shutdown = Arc::new(tokio::sync::Notify::new());
             if let Some(ref st) = web.nostr {
                 st.attach_shutdown(Arc::clone(&app_shutdown));
+                st.attach_llm_providers(web_llm_providers);
             }
             let router = refuse_cross_origin_browser_requests(machine.merge(admin), auth_enabled)
                 .merge(healthz_router())

@@ -20,7 +20,8 @@
     body.nav-collapsed.nav-open .app-sidebar { transform:translateX(0); visibility:visible; z-index:45; box-shadow:0 16px 48px rgba(0,0,0,.65); }
     @media (max-width:960px) {
       body.estacao-full .app-content, body.estacao-full-scroll .app-content { margin-left:0 !important; width:100vw !important; }
-      .sidebar-float-open { display:inline-flex; }
+      body.estacao-full-scroll .app-content { padding-top:54px !important; padding-left:18px !important; }
+      body.estacao-full .sidebar-float-open, body.estacao-full-scroll .sidebar-float-open { display:inline-flex; }
     }
   </style>
 </head>
@@ -113,7 +114,10 @@
     }
     window.EstacaoNav={
       collapse:function(persist){ setCollapsed(true,Boolean(persist)); },
-      expand:function(persist){ setCollapsed(false,Boolean(persist)); },
+      expand:function(persist,openOnMobile){
+        if(openOnMobile&&window.innerWidth<=960){ openOverlay(); }
+        else{ setCollapsed(false,Boolean(persist)); }
+      },
       toggle:function(){ setCollapsed(!document.body.classList.contains("nav-collapsed"),true); },
       isCollapsed:function(){ return document.body.classList.contains("nav-collapsed"); }
     };
@@ -138,7 +142,7 @@
     nav.querySelectorAll("a[data-nav]").forEach(function(a){
       var abs=new URL(a.href,document.baseURI);
       var path=abs.pathname.replace(/\/$/,"");
-      if(path===currentPath||(a.dataset.nav==="projetos"&&currentPath.indexOf(path+"/")===0)||(a.dataset.nav==="projects"&&currentPath.indexOf(path+"/w/")===0)){
+      if(path===currentPath||(a.dataset.nav==="projetos"&&currentPath.indexOf(path+"/")===0)||(a.dataset.nav==="projects"&&currentPath.indexOf(path+"/w/")===0)||(a.dataset.nav==="docs"&&currentPath.indexOf(path+"/")===0)){
         a.setAttribute("aria-current","page");
       }
       a.addEventListener("click",function(ev){

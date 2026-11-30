@@ -346,6 +346,12 @@ pub(crate) struct Projeto {
     /// Nome ou `npub` de quem compartilhou (quando recebido de outro contato).
     #[serde(default)]
     pub compartilhado_por: String,
+    /// Projetos ou conversas antigas que foram fundidos fisicamente neste contexto canônico.
+    #[serde(default)]
+    pub unificado_de: Vec<String>,
+    /// Carimbo Unix da última otimização autônoma aplicada pelo núcleo `.lua`.
+    #[serde(default)]
+    pub ultima_otimizacao_em: i64,
 }
 
 pub(crate) fn eh_conversa(p: &Projeto) -> bool {
@@ -468,6 +474,131 @@ pub(crate) struct AvaliacaoAgente {
     pub em: i64,
 }
 
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ModeloLlmGeral {
+    /// Identificador único do candidato (`api:<fornecedor>:<modelo>` ou `cli:<fornecedor>:<modelo>`).
+    pub chave: String,
+    /// `api` (provider configurado em `ai-memory-llm`) ou `cli` (ferramenta local autenticada).
+    pub origem: String,
+    pub fornecedor: String,
+    pub modelo: String,
+    #[serde(default)]
+    pub rotulo: String,
+    #[serde(default)]
+    pub comando: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct KernelConfig {
+    #[serde(default = "bool_true")]
+    pub ativo: bool,
+    #[serde(default = "padrao_intervalo_seg")]
+    pub intervalo_seg: u64,
+    #[serde(default = "padrao_orcamento_ciclo")]
+    pub orcamento_tokens_ciclo: u64,
+    #[serde(default = "padrao_orcamento_dia")]
+    pub orcamento_tokens_dia: u64,
+    #[serde(default)]
+    pub tokens_hoje: u64,
+    #[serde(default)]
+    pub dia_tokens: String,
+    #[serde(default)]
+    pub llm_ativa: Option<ModeloLlmGeral>,
+    #[serde(default)]
+    pub ultimo_ciclo_em: i64,
+    #[serde(default)]
+    pub ultimo_resumo: String,
+}
+
+fn bool_true() -> bool {
+    true
+}
+
+fn padrao_intervalo_seg() -> u64 {
+    300
+}
+
+fn padrao_orcamento_ciclo() -> u64 {
+    120_000
+}
+
+fn padrao_orcamento_dia() -> u64 {
+    1_000_000
+}
+
+impl Default for KernelConfig {
+    fn default() -> Self {
+        Self {
+            ativo: true,
+            intervalo_seg: padrao_intervalo_seg(),
+            orcamento_tokens_ciclo: padrao_orcamento_ciclo(),
+            orcamento_tokens_dia: padrao_orcamento_dia(),
+            tokens_hoje: 0,
+            dia_tokens: String::new(),
+            llm_ativa: None,
+            ultimo_ciclo_em: 0,
+            ultimo_resumo: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct MetricaModeloLlm {
+    #[serde(default)]
+    pub chamadas_ok: u64,
+    #[serde(default)]
+    pub chamadas_erro: u64,
+    #[serde(default)]
+    pub latencia_media_ms: u64,
+    /// Qualidade média das respostas (0.0 a 1.0).
+    #[serde(default)]
+    pub qualidade_media: f32,
+    /// Nota média específica em tarefas de mesclagem semântica/orquestração (0.0 a 1.0).
+    #[serde(default)]
+    pub nota_mesclagem: f32,
+    #[serde(default)]
+    pub tokens_totais: u64,
+    #[serde(default)]
+    pub ultima_avaliacao_em: i64,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct TrocaLlmGeral {
+    pub id: String,
+    pub em: i64,
+    pub anterior: String,
+    pub nova: String,
+    pub motivo: String,
+    pub score_anterior: f32,
+    pub score_nova: f32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct RelatorioKernel {
+    pub id: String,
+    /// `unificacao`, `otimizacao`, `ciclo` ou `auto_substituicao`.
+    pub tipo: String,
+    #[serde(default)]
+    pub projeto_id: String,
+    #[serde(default)]
+    pub projeto_nome: String,
+    #[serde(default)]
+    pub escopo: String,
+    pub titulo: String,
+    pub resumo: String,
+    #[serde(default)]
+    pub detalhes_md: String,
+    #[serde(default)]
+    pub arquivos_alterados: Vec<String>,
+    #[serde(default)]
+    pub aprendizados: Vec<String>,
+    #[serde(default)]
+    pub llm_utilizada: String,
+    #[serde(default)]
+    pub tokens_gastos: u64,
+    pub em: i64,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Estado {
     #[serde(default)]
@@ -500,6 +631,18 @@ pub(crate) struct Estado {
     /// Presença online atual por projeto/chat (`projeto_id -> [npubs online]`).
     #[serde(default)]
     pub presenca_salas: HashMap<String, Vec<String>>,
+    /// Configuração do núcleo autônomo em `.lua` e da LLM Geral.
+    #[serde(default)]
+    pub kernel_config: KernelConfig,
+    /// Desempenho acumulado por chave de modelo candidato a LLM Geral.
+    #[serde(default)]
+    pub llm_metricas: HashMap<String, MetricaModeloLlm>,
+    /// Histórico recente de auto-substituições da LLM Geral.
+    #[serde(default)]
+    pub llm_trocas: Vec<TrocaLlmGeral>,
+    /// Relatórios autônomos gerados pelo núcleo `.lua` (unificações e otimizações).
+    #[serde(default)]
+    pub kernel_relatorios: Vec<RelatorioKernel>,
     #[serde(default)]
     pub seq: u64,
 }
@@ -611,8 +754,10 @@ impl Estado {
 
 /// Estado em memória + arquivo, um por processo.
 pub(crate) struct Estacao {
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     pub(crate) estado: Mutex<Estado>,
+    pub(crate) kernel_trava: Mutex<()>,
+    pub(crate) scheduler_iniciado: std::sync::atomic::AtomicBool,
 }
 
 impl Estacao {
@@ -635,6 +780,8 @@ impl Estacao {
         Self {
             dir,
             estado: Mutex::new(estado),
+            kernel_trava: Mutex::new(()),
+            scheduler_iniciado: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

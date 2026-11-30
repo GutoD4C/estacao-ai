@@ -1,11 +1,11 @@
 .est { --est-ok:#10b981; --est-warn:#f59e0b; --est-err:#ef4444; --est-radius:14px; --est-glass:color-mix(in srgb,var(--dash-surface) 88%,transparent); }
-body.estacao-full .est { flex:1; display:flex; flex-direction:column; width:100%; height:100vh; min-height:0; overflow:hidden; }
+body.estacao-full .est { flex:1; display:flex; flex-direction:column; width:100%; height:auto; min-height:0; overflow:hidden; }
 .est h1 { font-size:24px; font-weight:750; letter-spacing:-.03em; margin:0; line-height:1.2; }
 .est .sub { color:var(--dash-muted); font-size:13.5px; margin:5px 0 0; line-height:1.5; max-width:74ch; }
 .est h2 { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.09em; color:var(--dash-muted); margin:24px 0 10px; }
 .est .head-bar { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:20px; padding-bottom:14px; border-bottom:1px solid color-mix(in srgb,var(--dash-line) 75%,transparent); }
 .est .card { border:1px solid var(--dash-line); background:var(--dash-surface); border-radius:var(--est-radius); padding:18px; box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -16px rgba(15,23,42,.22); transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease; }
-.est .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(318px,1fr)); gap:16px; }
+.est .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:16px; }
 .est label { display:grid; gap:5px; font-size:12px; font-weight:600; color:var(--dash-muted); }
 .est input,.est select,.est textarea { width:100%; box-sizing:border-box; border:1px solid var(--dash-line); background:var(--dash-bg); color:var(--dash-text); border-radius:8px; padding:9px 11px; font-size:13px; font-family:inherit; transition:border-color .14s,box-shadow .14s; }
 .est input:focus,.est select:focus,.est textarea:focus { outline:none; border-color:color-mix(in srgb,var(--dash-accent) 55%,var(--dash-line)); box-shadow:0 0 0 3px var(--dash-accent-soft); }
@@ -169,6 +169,7 @@ body.nav-collapsed .est .proj-top { padding-left:96px; }
 .est .modal-back, .est .confirm-back { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.68); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); display:grid; place-items:center; padding:20px; }
 .est .confirm-back { z-index:110; }
 .est .modal-card { width:min(640px,100%); max-height:88vh; overflow-y:auto; border:1px solid var(--dash-line); border-radius:14px; background:var(--dash-surface); padding:20px 22px 22px; box-shadow:0 24px 64px -16px rgba(0,0,0,.78); display:grid; gap:14px; }
+.est .modal-card > *, .est .est-grid > * { min-width:0; }
 .est .modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--dash-line); }
 .est .modal-head h2 { margin:0; font-size:15.5px; font-weight:700; text-transform:none; letter-spacing:-.015em; color:var(--dash-text); }
 .est .modal-close-btn { width:30px; height:30px; display:grid; place-items:center; border:1px solid var(--dash-line); border-radius:8px; background:var(--dash-soft); color:var(--dash-muted); cursor:pointer; font-size:13px; transition:background .12s,color .12s; }
@@ -221,7 +222,7 @@ body.nav-collapsed .est .proj-top { padding-left:96px; }
 /* Menu de Chats (Hub) e Chat 2D Full-Viewport Edge-to-Edge */
 .est .chats-hub { flex:1; overflow-y:auto; padding:26px 32px 40px; min-height:0; }
 body.nav-collapsed .est .chats-hub { padding-left:96px; }
-.est .chats-hub-grid { grid-template-columns:repeat(auto-fill,minmax(390px,1fr)); }
+.est .chats-hub-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); }
 .est .chat-hub-card { cursor:pointer; }
 .est .chat-hub-card:hover { border-color:color-mix(in srgb,var(--dash-accent) 45%,var(--dash-line)); }
 body.chalet-3d-active .app-content { position:fixed !important; inset:0 !important; margin:0 !important; width:100vw !important; height:100vh !important; z-index:50; transition:none !important; }
@@ -335,9 +336,17 @@ body.nav-collapsed .est .dc-rail-head { padding-left:88px; }
 .est .status-cli { display:flex; gap:16px; flex-wrap:wrap; margin:0; padding:5px 14px; border-radius:0; border-top:1px solid #21262d; background:#0d1117; color:#9ca3af; font:600 11px "Management Mono",ui-monospace,monospace; flex-shrink:0; }
 .est .status-cli .spacer { flex:1; }
 @media (max-width:1400px) {
-  .est .cockpit { grid-template-columns:230px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; height:auto; }
+  .est .cockpit { grid-template-columns:224px minmax(0,1fr) 320px; }
+}
+@media (max-width:1120px) {
+  .est .cockpit { grid-template-columns:224px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; height:auto; }
   .est .cockpit > .pane:nth-child(1), .est .cockpit > .pane:nth-child(2) { height:calc(100vh - 205px); min-height:520px; }
   .est .cockpit > .pane:nth-child(3) { grid-column:1 / -1; max-height:460px; }
+}
+@media (max-width:960px) {
+  .est .chats-hub { padding:56px 18px 32px; }
+  .est .proj-top { padding-left:96px; }
+  .est .dc-rail-head { padding-left:92px; }
 }
 @media (max-width:980px) {
   .est .cockpit, .est .chat-shell { grid-template-columns:1fr; height:auto; min-height:0; }
@@ -570,6 +579,7 @@ body.nav-collapsed .est .dc-rail-head { padding-left:88px; }
 #est .est-m-10px-0-0 { margin:10px 0 0; }
 #est .est-m-10px-0-22px { margin:10px 0 22px; }
 #est .est-m-16px { margin:16px; }
+#est .est-m-4px-0-0 { margin:4px 0 0; }
 #est .est-m-4px-0-8px { margin:4px 0 8px; }
 #est .est-m-6px-0-12px { margin:6px 0 12px; }
 #est .est-m-6px-0-14px { margin:6px 0 14px; }
@@ -623,6 +633,7 @@ body.nav-collapsed .est .dc-rail-head { padding-left:88px; }
 #est .est-min-w-0 { min-width:0; }
 #est .est-min-w-140px { min-width:140px; }
 #est .est-ml-auto { margin-left:auto; }
+#est .est-mt-10px { margin-top:10px; }
 #est .est-mt-16px { margin-top:16px; }
 #est .est-mt-18px { margin-top:18px; }
 #est .est-mt-20px { margin-top:20px; }
@@ -649,8 +660,8 @@ body.nav-collapsed .est .dc-rail-head { padding-left:88px; }
 #est .est-tracking-0-06em { letter-spacing:.06em; }
 #est .est-weight-600 { font-weight:600; }
 #est .est-weight-700 { font-weight:700; }
-#est .est-grid-cols-180px { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); }
-#est .est-grid-cols-220px { grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); }
+#est .est-grid-cols-180px { grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr)); }
+#est .est-grid-cols-220px { grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); }
 .est-iframe-impressao { position:fixed; right:0; bottom:0; width:0; height:0; border:0; }
 
 /* ---------------- Nostr Login Gate, Contatos (npub) e Seletor de Cachorro ---------------- */

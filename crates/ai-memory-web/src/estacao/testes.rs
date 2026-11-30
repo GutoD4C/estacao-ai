@@ -1749,3 +1749,296 @@ mod slow_memoria {
         );
     }
 }
+
+struct MockLlmKernel {
+    nome: &'static str,
+    modelo: &'static str,
+    falhar: bool,
+    pasta_target: Option<std::path::PathBuf>,
+}
+
+#[async_trait::async_trait]
+impl ai_memory_llm::LlmProvider for MockLlmKernel {
+    fn name(&self) -> &'static str {
+        self.nome
+    }
+
+    fn model(&self) -> &str {
+        self.modelo
+    }
+
+    async fn complete(
+        &self,
+        request: ai_memory_llm::ChatRequest,
+    ) -> ai_memory_llm::LlmResult<ai_memory_llm::ChatResponse> {
+        if self.falhar {
+            return Err(ai_memory_llm::LlmError::Provider {
+                status: 503,
+                body: "modelo lento/indisponivel".into(),
+                retry_after: None,
+            });
+        }
+        let prompt = request
+            .messages
+            .last()
+            .map(|m| m.content.as_str())
+            .unwrap_or("");
+        let texto = if prompt.contains("unificando:") {
+            r#"{"nome_canonico":"Transporte AIPF","resumo":"Rotas e frete unificados","confianca":0.97}"#.to_owned()
+        } else if prompt.contains("agrupe APENAS") {
+            serde_json::json!({
+                "grupos": [{
+                    "origens": ["c1", "c2", "c3"],
+                    "nome_canonico": "Transporte AIPF",
+                    "resumo": "Consolidação de fretes, rotas e tabelas do transporte AIPF.",
+                    "aprendizados": ["Centralizar cálculo de frete AIPF em um helper único"]
+                }]
+            })
+            .to_string()
+        } else if prompt.contains("Proponha otimizações concretas") {
+            let _ = &self.pasta_target;
+            serde_json::json!({
+                    "resumo": "Extraiu bloco duplicado de cálculo de frete AIPF em helper único.",
+                    "acoes": [{
+                        "arquivo": "rotas.rs",
+                        "buscar": "let taxa = peso * 2;\nlet seguro = peso + 10;\nlet total = taxa + seguro;",
+                        "substituir": "let total = calcular_frete_base(peso);",
+                        "motivo": "Eliminou repetição do cálculo de frete"
+                    }],
+                    "aprendizados": [{
+                        "categoria": "concepts",
+                        "titulo": "Padrão unificado de cálculo de frete AIPF",
+                        "conteudo": "Extrair calcular_frete_base evita divergência entre rotas."
+                    }]
+                })
+                .to_string()
+        } else {
+            "ok".into()
+        };
+        Ok(ai_memory_llm::ChatResponse {
+            text: texto,
+            usage: Some(ai_memory_llm::Usage {
+                input_tokens: 120,
+                output_tokens: 90,
+            }),
+            model: self.modelo.to_owned(),
+        })
+    }
+
+    async fn complete_structured_raw(
+        &self,
+        request: ai_memory_llm::ChatRequest,
+        _schema: serde_json::Value,
+    ) -> ai_memory_llm::LlmResult<serde_json::Value> {
+        let r = self.complete(request).await?;
+        Ok(serde_json::json!({ "text": r.text }))
+    }
+}
+
+#[tokio::test]
+async fn kernel_lua_unifica_projetos_otimiza_repeticoes_e_auto_substitui_llm() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let pasta_proj = tmp.path().join("repo-transporte-aipf");
+    std::fs::create_dir_all(&pasta_proj).unwrap();
+    // Código com bloco repetido (>= 2 ocorrências de janela de 3 linhas)
+    let arquivo_rs = pasta_proj.join("rotas.rs");
+    std::fs::write(
+        &arquivo_rs,
+        "fn rota_a(peso: i32) -> i32 {\n\
+             let taxa = peso * 2;\n\
+             let seguro = peso + 10;\n\
+             let total = taxa + seguro;\n\
+             total\n\
+             }\n\
+             fn rota_b(peso: i32) -> i32 {\n\
+             let taxa = peso * 2;\n\
+             let seguro = peso + 10;\n\
+             let total = taxa + seguro;\n\
+             total + 5\n\
+             }\n",
+    )
+    .unwrap();
+
+    let store = ai_memory_store::Store::open(tmp.path()).unwrap();
+    let wiki = ai_memory_wiki::Wiki::new(tmp.path(), store.writer.clone()).unwrap();
+    let state = Arc::new(crate::WebState::new(store.reader.clone(), wiki));
+
+    // Configura 2 LLMs: a default falha/degrada e a segunda (override Dream/opus) assume!
+    let mut overrides = std::collections::HashMap::new();
+    overrides.insert(
+        ai_memory_llm::LlmWorkload::Dream,
+        Arc::new(MockLlmKernel {
+            nome: "anthropic",
+            modelo: "claude-opus-4-6",
+            falhar: false,
+            pasta_target: Some(pasta_proj.clone()),
+        }) as Arc<dyn ai_memory_llm::LlmProvider>,
+    );
+    state.attach_llm_providers(ai_memory_llm::LlmProviders {
+        default: Some(Arc::new(MockLlmKernel {
+            nome: "openai",
+            modelo: "gpt-4o-mini",
+            falhar: true,
+            pasta_target: None,
+        })),
+        overrides,
+    });
+
+    // Cria 3 chats fragmentados sobre "transporte aipf" (um com a pasta do código)
+    super::estado::estacao(&state)
+        .mudar(|e| {
+            e.kernel_config.llm_ativa = Some(super::estado::ModeloLlmGeral {
+                chave: "api:openai:gpt-4o-mini".into(),
+                origem: "api".into(),
+                fornecedor: "openai".into(),
+                modelo: "gpt-4o-mini".into(),
+                rotulo: "OpenAI mini".into(),
+                comando: String::new(),
+            });
+            e.projetos.push(Projeto {
+                id: "c1".into(),
+                nome: "Chat 1 transporte aipf".into(),
+                pasta: pasta_proj.to_string_lossy().into_owned(),
+                memoria: "default/chat-transporte-1".into(),
+                eh_chat: true,
+                ..Default::default()
+            });
+            e.projetos.push(Projeto {
+                id: "c2".into(),
+                nome: "Frete transporte AIPF".into(),
+                memoria: "default/frete-aipf".into(),
+                eh_chat: true,
+                ..Default::default()
+            });
+            e.projetos.push(Projeto {
+                id: "c3".into(),
+                nome: "Rotas transporte aipf".into(),
+                eh_chat: true,
+                ..Default::default()
+            });
+            e.mensagens.push(Mensagem {
+                id: "m1".into(),
+                projeto: "c1".into(),
+                canal: "geral".into(),
+                autor: "voce".into(),
+                texto: "Calcular frete do transporte aipf".into(),
+                em: 10,
+                estado: "ok".into(),
+            });
+            e.mensagens.push(Mensagem {
+                id: "m2".into(),
+                projeto: "c2".into(),
+                canal: "geral".into(),
+                autor: "voce".into(),
+                texto: "Repetimos o cálculo de frete AIPF em duas rotas".into(),
+                em: 20,
+                estado: "ok".into(),
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let res = super::kernel_lua::executar_ciclo_kernel(
+        Arc::clone(&state),
+        super::kernel_lua::OpcoesCicloKernel {
+            calibrar: true,
+            forcar_otimizacao: false,
+            projeto_id: String::new(),
+            max_otimizacoes: Some(2),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(res["ok"], serde_json::json!(true));
+    let estado_final = super::estado::estacao(&state).estado.lock().await.clone();
+
+    // 1) Auto-substituição saiu de gpt-4o-mini para claude-opus-4-6
+    assert_eq!(
+        estado_final
+            .kernel_config
+            .llm_ativa
+            .as_ref()
+            .map(|m| m.chave.as_str()),
+        Some("api:anthropic:claude-opus-4-6")
+    );
+    assert!(!estado_final.llm_trocas.is_empty());
+
+    // 2) Unificou os 3 contextos em 1 único projeto canônico "Transporte AIPF"
+    assert_eq!(estado_final.projetos.len(), 1);
+    assert_eq!(estado_final.projetos[0].nome, "Transporte AIPF");
+    assert!(!estado_final.projetos[0].eh_chat);
+    assert!(estado_final.projetos[0].unificado_de.len() >= 2);
+    assert!(
+        estado_final
+            .mensagens
+            .iter()
+            .any(|m| m.texto.contains("Calcular frete"))
+    );
+
+    // 3) Otimizou diretamente o arquivo no disco e gerou relatório + aprendizado na wiki
+    let conteudo_pos = std::fs::read_to_string(&arquivo_rs).unwrap();
+    assert!(conteudo_pos.contains("calcular_frete_base(peso)"));
+    assert!(
+        estado_final
+            .kernel_relatorios
+            .iter()
+            .any(|r| r.tipo == "unificacao")
+    );
+    assert!(
+        estado_final
+            .kernel_relatorios
+            .iter()
+            .any(|r| r.tipo == "otimizacao")
+    );
+    let paginas_wiki = store
+        .reader
+        .list_pages("default", "transporte-aipf")
+        .await
+        .unwrap();
+    assert!(!paginas_wiki.is_empty());
+}
+
+#[tokio::test]
+async fn kernel_lua_sandbox_bloqueia_io_e_protege_traversal_de_arquivo() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store = ai_memory_store::Store::open(tmp.path()).unwrap();
+    let wiki = ai_memory_wiki::Wiki::new(tmp.path(), store.writer.clone()).unwrap();
+    let state = Arc::new(crate::WebState::new(store.reader.clone(), wiki));
+
+    // Escreve script Lua malicioso tentando acessar io.open / os.execute
+    let est = super::estado::estacao(&state);
+    std::fs::create_dir_all(&est.dir).unwrap();
+    std::fs::write(
+        est.dir.join("kernel.lua"),
+        "function kernel_ciclo()\n  return io.open('/etc/passwd', 'r')\nend\n",
+    )
+    .unwrap();
+
+    let err = super::kernel_lua::executar_ciclo_kernel(Arc::clone(&state), Default::default())
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("io") || err.contains("nil"),
+        "sandbox deve negar io: {err}"
+    );
+
+    // Orçamento esgotado bloqueia chamada de LLM
+    est.mudar(|e| {
+        e.kernel_config.orcamento_tokens_ciclo = 500;
+        e.kernel_config.orcamento_tokens_dia = 500;
+        e.kernel_config.tokens_hoje = 500;
+        super::llm_geral::normalizar_dia_orcamento(&mut e.kernel_config);
+        e.kernel_config.tokens_hoje = 500;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let mut gasto = 0u64;
+    let erro_orc = super::llm_geral::chamar_llm_geral(&state, "oi", "", false, false, &mut gasto)
+        .await
+        .err()
+        .unwrap();
+    assert!(erro_orc.contains("Orçamento"));
+}

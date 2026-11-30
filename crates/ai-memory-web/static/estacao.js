@@ -246,6 +246,12 @@ function abrirRota(url,historico){
   document.title=({projeto:"Projeto",projetos:"Projetos",agentes:"Modelos de IA",consumo:"Consumo e uso",chat:"Chat"})[PAG]+" · Estação-ai";
   document.body.classList.toggle("estacao-full",PAG==="projeto"||PAG==="chat");
   document.body.classList.toggle("estacao-full-scroll",PAG!=="projeto"&&PAG!=="chat");
+  if(window.EstacaoNav){
+    var savedCollapsed=false;
+    try{ savedCollapsed=localStorage.getItem("estacao-sidebar-collapsed")==="1"; }catch(_){}
+    if(PAG==="projeto"||savedCollapsed)window.EstacaoNav.collapse(false);
+    else window.EstacaoNav.expand(false);
+  }
   document.querySelectorAll("#app-navigation [data-nav]").forEach(function(a){
     if(a.dataset.nav===({projeto:"projetos",agentes:"modelos"})[PAG]||a.dataset.nav===PAG)a.setAttribute("aria-current","page");
     else a.removeAttribute("aria-current");
@@ -1309,6 +1315,7 @@ function telaModelos(){
         h("p",{class:"sub",texto:"Escolha a ferramenta e o modelo; a Estação configura e distribui os papéis da aba ativa entre provedores."})
       ]),
       h("div",{class:"row"},[
+        h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo .lua & LLM Geral",onclick:function(){abrirModalKernelLua("");}}),
         h("button",{type:"button",class:"secondary-button",title:"Escolhe quantos agentes criar para cada papel usando as ferramentas selecionadas",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}}),
         h("button",{type:"button",class:"primary-button",texto:"+ Adicionar modelo",onclick:function(){abrirAssistente(null,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}})
       ])
@@ -1837,20 +1844,20 @@ function telaChat(existingFs){
     };
     var fsCallbacks={
       onSend:function(texto){
-        api({tipo:"enviar",projeto:p.id,canal:"geral",texto:texto}).catch(falha(box));
+        api({tipo:"enviar",projeto:p.id,canal:"geral",texto:texto}).catch(function(e){falha(box)(e);mostrarToast(e.message);});
       },
       onDebate:function(tema){
         if(tema&&tema.trim()){
-          api({tipo:"enviar",projeto:p.id,canal:"geral",texto:"debate: "+tema.trim()}).catch(falha(box));
+          api({tipo:"enviar",projeto:p.id,canal:"geral",texto:"debate: "+tema.trim()}).catch(function(e){falha(box)(e);mostrarToast(e.message);});
         }else{
           abrirModalDebate(p);
         }
       },
       onVerify:function(){
-        api({tipo:"verificar_ideias",projeto:p.id,canal:"geral",mensagem_id:null}).catch(falha(box));
+        api({tipo:"verificar_ideias",projeto:p.id,canal:"geral",mensagem_id:null}).catch(function(e){falha(box)(e);mostrarToast(e.message);});
       },
       onScore:function(){
-        api({tipo:"avaliar_mediador",projeto:p.id,canal:"geral",mensagem_id:null}).catch(falha(box));
+        api({tipo:"avaliar_mediador",projeto:p.id,canal:"geral",mensagem_id:null}).catch(function(e){falha(box)(e);mostrarToast(e.message);});
       },
       onManageChat:function(){
         abrirModalChat(p);
@@ -1879,7 +1886,7 @@ function telaChat(existingFs){
         chatMenuAtivo=true;
         document.body.classList.remove("chalet-3d-active");
         limpar3D();
-        if(window.EstacaoNav)window.EstacaoNav.expand(true);
+        if(window.EstacaoNav)window.EstacaoNav.expand(true,true);
         desenhar();
       }
     };
@@ -2012,7 +2019,7 @@ function telaChat(existingFs){
   }}));
   var menuMais=h("details",{class:"dc-more"},[
     h("summary",{title:"Mais ações",texto:"⋯"}),
-    h("div",{class:"dc-more-pop"},maisAcoes)
+    h("div",{class:"dc-more-pop",onclick:function(ev){if(ev.target.closest("button"))menuMais.open=false;}},maisAcoes)
   ]);
 
   colChat.append(h("div",{class:"dc-header"},[
@@ -2290,6 +2297,118 @@ function abrirModalProjeto(p,depois){
   });
 }
 
+function abrirModalKernelLua(projetoId){
+  abrirModal("Núcleo Autônomo (.lua) & LLM Geral",function(card){
+    var box=erroBox();
+    var body=h("div",{class:"est-grid est-gap-12px"});
+    body.append(h("p",{class:"muted",texto:"Carregando estado do kernel .lua, ranking da LLM Geral e relatórios autônomos…"}));
+    card.append(box,body,h("div",{class:"row est-justify-flex-end"},[
+      h("button",{type:"button",class:"secondary-button",texto:"Fechar",onclick:tentarFecharModal})
+    ]));
+
+    function carregar(){
+      requisicao("estacao/api/kernel").then(function(data){
+        var cfg=data.config||{};
+        var ativoChk=h("input",{type:"checkbox"});
+        ativoChk.checked=cfg.ativo!==false;
+        var orcCiclo=h("input",{type:"number",value:String(cfg.orcamento_tokens_ciclo||120000)});
+        var orcDia=h("input",{type:"number",value:String(cfg.orcamento_tokens_dia||1000000)});
+        var selLlm=h("select",{});
+        (data.candidatos_llm||[]).forEach(function(c){
+          var m=c.modelo||{};
+          var opt=h("option",{value:m.chave||"",texto:(m.rotulo||m.chave)+" · score "+Number(c.score_composto||0).toFixed(2)});
+          if(cfg.llm_ativa&&cfg.llm_ativa.chave===m.chave)opt.selected=true;
+          selLlm.append(opt);
+        });
+        if(!selLlm.options.length){
+          selLlm.append(h("option",{value:"",texto:"Nenhuma LLM autenticada encontrada"}));
+        }
+
+        var luaEditor=h("textarea",{class:"mono est-min-h-160px"});
+        luaEditor.value=data.script_lua||"";
+        var saidaCiclo=h("div",{class:"muted est-text-11px"});
+        if(cfg.ultimo_resumo)saidaCiclo.textContent=cfg.ultimo_resumo;
+
+        var trocasLista=(data.trocas_llm||[]).slice(0,5).map(function(t){
+          return h("div",{class:"card est-p-10px est-text-11px"},[
+            h("strong",{texto:t.anterior+" → "+t.nova}),
+            h("p",{class:"muted est-m-0",texto:t.motivo})
+          ]);
+        });
+
+        var relsLista=(data.relatorios||[]).slice(0,6).map(function(r){
+          return h("div",{class:"card est-p-10px est-grid est-gap-4px"},[
+            h("div",{class:"row est-justify-space-between"},[
+              h("strong",{texto:r.titulo}),
+              h("span",{class:"pill "+(r.tipo==="unificacao"?"ok":"accent"),texto:r.tipo==="unificacao"?"Unificação":"Otimização"})
+            ]),
+            h("p",{class:"muted est-m-0",texto:r.resumo}),
+            (r.arquivos_alterados&&r.arquivos_alterados.length)?h("div",{class:"muted mono est-text-11px",texto:"Arquivos: "+r.arquivos_alterados.join(", ")}):null
+          ]);
+        });
+
+        function salvarCfg(restaurar){
+          requisicao("estacao/api/kernel/config",{
+            method:"POST",
+            headers:{"content-type":"application/json"},
+            body:JSON.stringify({
+              ativo:ativoChk.checked,
+              orcamento_tokens_ciclo:Number(orcCiclo.value)||120000,
+              orcamento_tokens_dia:Number(orcDia.value)||1000000,
+              llm_ativa_chave:selLlm.value||null,
+              script_lua:restaurar?null:luaEditor.value,
+              restaurar_padrao:Boolean(restaurar)
+            })
+          }).then(function(){
+            mostrarToast(restaurar?"Script kernel.lua restaurado":"Configuração do Núcleo .lua salva");
+            carregar();
+          }).catch(falha(box));
+        }
+
+        function rodarAgora(calibrar){
+          saidaCiclo.textContent="Executando ciclo autônomo do kernel .lua…";
+          requisicao("estacao/api/kernel/executar",{
+            method:"POST",
+            headers:{"content-type":"application/json"},
+            body:JSON.stringify({calibrar:Boolean(calibrar),projeto_id:projetoId||""})
+          }).then(function(res){
+            mostrarToast(res.resumo||"Ciclo autônomo concluído");
+            carregar();
+            carregarEstado();
+          }).catch(falha(box));
+        }
+
+        body.replaceChildren(
+          h("div",{class:"card est-p-12px est-grid est-gap-8px"},[
+            h("div",{class:"row est-justify-space-between est-items-center"},[
+              h("label",{class:"row est-gap-6px"},[ativoChk,h("strong",{texto:"Execução autônoma periódica ativa"})]),
+              h("span",{class:"pill accent",texto:"Tokens hoje: "+Number(cfg.tokens_hoje||0)+" / "+Number(cfg.orcamento_tokens_dia||0)})
+            ]),
+            campo("LLM Geral ativa (auto-substituída quando outra supera em mesclagem/entrega)",selLlm),
+            h("div",{class:"grid est-grid-cols-180px"},[
+              campo("Teto tokens por ciclo",orcCiclo),
+              campo("Teto tokens por dia",orcDia)
+            ]),
+            saidaCiclo,
+            h("div",{class:"row est-gap-8px"},[
+              h("button",{type:"button",class:"primary-button",texto:"▶ Executar ciclo agora",onclick:function(){rodarAgora(false);}}),
+              h("button",{type:"button",class:"secondary-button",texto:"⚖ Calibrar e avaliar LLMs",onclick:function(){rodarAgora(true);}}),
+              h("button",{type:"button",class:"secondary-button",texto:"Salvar config + .lua",onclick:function(){salvarCfg(false);}}),
+              h("button",{type:"button",class:"quiet-button",texto:"Restaurar kernel padrão",onclick:function(){salvarCfg(true);}})
+            ])
+          ]),
+          campo("Arquitetura do Núcleo (kernel.lua"+(data.script_customizado?" · customizado":" · padrão")+")",luaEditor),
+          trocasLista.length?h("div",{class:"est-grid est-gap-6px"},[h("strong",{texto:"Histórico de auto-substituições da LLM Geral"})].concat(trocasLista)):null,
+          h("div",{class:"est-grid est-gap-6px"},[
+            h("strong",{texto:"Relatórios autônomos recentes ("+(data.relatorios||[]).length+")"})
+          ].concat(relsLista.length?relsLista:[h("p",{class:"muted",texto:"Nenhum relatório gerado ainda. Execute o ciclo acima para detectar contextos unificáveis e otimizações."})]))
+        );
+      }).catch(falha(box));
+    }
+    carregar();
+  });
+}
+
 function abrirModalContextoGlobal(){
   abrirModal("Contexto global (todos os projetos)",function(card){
     var box=erroBox();
@@ -2345,6 +2464,7 @@ function telaProjetos(){
       ]),
       h("div",{class:"row"},[
         botaoConvites(),botaoContaNostr(),
+        h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo .lua",onclick:function(){abrirModalKernelLua("");}}),
         h("button",{type:"button",class:"secondary-button",texto:"◈ Contexto global",onclick:abrirModalContextoGlobal}),
         h("button",{type:"button",class:"primary-button",texto:"+ Novo projeto",onclick:function(){abrirModalProjeto(null,function(res){if(res&&res.id)irPara("projetos/"+encodeURIComponent(res.id));});}})
       ])
@@ -2399,6 +2519,8 @@ function telaProjetos(){
       h("div",{class:"muted mono corta",title:p.pasta||"",texto:p.pasta||"Sem pasta definida"}),
       h("div",{class:"row"},[
         p.memoria?h("span",{class:"pill accent",texto:"◈ "+p.memoria+(mem?" ("+mem.paginas+" págs · "+mem.sessoes+" sessões)":"")}):h("span",{class:"pill",texto:"Sem memória ligada"}),
+        (p.unificado_de&&p.unificado_de.length)?h("span",{class:"pill ok",title:"Unificado de: "+p.unificado_de.join(", "),texto:"Unificado ("+p.unificado_de.length+")"}):null,
+        (p.ultima_otimizacao_em&&p.ultima_otimizacao_em>0)?h("span",{class:"pill accent",texto:"Otimizado (.lua)"}):null,
         conc?h("span",{class:"pill ok",texto:conc+" concluída(s)"}):null
       ]),
       h("div",{class:"p-card-foot"},[

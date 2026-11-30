@@ -36,6 +36,8 @@ pub(super) struct Execucao {
     trabalho: Option<Trabalho>,
     debate: Option<Debate>,
     eh_avaliacao: bool,
+    /// Próximos agentes na fila para responder em sequência (um após o outro, vendo a fala anterior).
+    sequencia: Vec<String>,
 }
 
 /// Contexto da entrega que acompanha as trocas de agente, mesmo após a poda do chat.
@@ -140,7 +142,30 @@ pub(super) fn agendar(
         trabalho: None,
         debate,
         eh_avaliacao: false,
+        sequencia: Vec::new(),
     }
+}
+
+fn pedido_resposta_sequencial(
+    e: &Estado,
+    projeto_id: &str,
+    canal: &str,
+    agente: &Agente,
+) -> Option<String> {
+    let ultimo_colega = e
+        .mensagens
+        .iter()
+        .rev()
+        .filter(|m| m.projeto == projeto_id && m.canal == canal && m.estado == "ok")
+        .take_while(|m| m.autor != "voce")
+        .find(|m| m.autor != agente.id);
+    let msg = ultimo_colega?;
+    let nome_ant = e
+        .agente(&msg.autor)
+        .map_or(msg.autor.as_str(), |a| a.nome.as_str());
+    Some(format!(
+        "Sua vez na conversa! Leia todo o contexto acima até a chegada da sua vez — especialmente a fala mais recente de **{nome_ant}** — e responda interagindo diretamente com o que acabou de ser dito e com o pedido do Operador (concordando, complementando, questionando ou dialogando com os colegas)."
+    ))
 }
 
 #[allow(dead_code)]
@@ -617,7 +642,7 @@ pub(super) fn registrar_avaliacoes_mediador(
     qtd
 }
 
-/// Agenda a próxima fala do debate ou a avaliação do Mediador no chat.
+/// Agenda a próxima fala sequencial, do debate ou a avaliação do Mediador no chat.
 pub(super) fn proximos(e: &mut Estado, p: &Projeto, ex: &Execucao) -> Vec<Execucao> {
     let equipe = equipe_do_projeto(e, p);
     let mut fila = Vec::new();
@@ -692,6 +717,36 @@ pub(super) fn proximos(e: &mut Estado, p: &Projeto, ex: &Execucao) -> Vec<Execuc
             agendar_avaliacao_mediador(e, &mut fila, alvos);
         }
         return fila;
+    }
+    if !ex.sequencia.is_empty() {
+        for (idx, prox_id) in ex.sequencia.iter().enumerate() {
+            let Some(prox_ag) = equipe.iter().find(|a| &a.id == prox_id).cloned() else {
+                continue;
+            };
+            let ja_pensando = e.mensagens.iter().any(|m| {
+                m.projeto == p.id
+                    && m.canal == ex.canal
+                    && m.autor == prox_ag.id
+                    && m.estado == "pensando"
+            });
+            if ja_pensando {
+                continue;
+            }
+            let pedido = pedido_resposta_sequencial(e, &p.id, &ex.canal, &prox_ag);
+            let mut prox_ex = agendar(e, p, &ex.canal, prox_ag, &ex.memoria, pedido, None);
+            prox_ex.sequencia = ex.sequencia[idx + 1..].to_vec();
+            if let Some(tr) = &ex.trabalho {
+                prox_ex = prox_ex.com_trabalho(Trabalho {
+                    objetivo: tr.objetivo.clone(),
+                    etapa: "Atenda ao pedido do operador considerando o que já foi respondido."
+                        .into(),
+                    corrigir_formato: false,
+                    coordenador: tr.coordenador.clone(),
+                });
+            }
+            fila.push(prox_ex);
+            return fila;
+        }
     }
     if !ex.eh_avaliacao && ex.canal == "geral" && ex.agente.funcao != "mediador" && eh_conversa(p) {
         // Só aciona o Mediador depois que TODOS os outros agentes que estavam respondendo terminarem,
@@ -901,7 +956,7 @@ pub(super) async fn enviar(
     let execucoes = est
         .mudar(|e| {
             let p = e.projeto(&projeto).cloned().ok_or("Projeto inexistente.")?;
-            let destinos = if canal == "geral" {
+            let mut destinos = if canal == "geral" {
                 destinos_chat_geral(&p, &equipe_do_projeto(e, &p), &texto)
             } else {
                 if !p.agentes.contains(&canal) {
@@ -919,22 +974,24 @@ pub(super) async fn enviar(
                 em: agora(),
                 estado: "ok".into(),
             });
-            let fila: Vec<Execucao> = destinos
-                .into_iter()
-                .map(|a| {
-                    let ex = agendar(e, &p, &canal, a, &memoria, None, None);
-                    if eh_conversa(&p) {
-                        ex
-                    } else {
-                        ex.com_trabalho(Trabalho {
-                            objetivo: texto.clone(),
-                            etapa: "Atenda ao pedido do operador.".into(),
-                            corrigir_formato: false,
-                            coordenador: None,
-                        })
-                    }
-                })
-                .collect();
+            // Agenda apenas o primeiro agente agora; os seguintes só montam o prompt e raciocinam
+            // depois que o anterior concluir, vendo todo o contexto atualizado até a sua vez.
+            let fila: Vec<Execucao> = if let Some(primeiro) = destinos.first().cloned() {
+                let restante: Vec<String> = destinos.drain(1..).map(|a| a.id).collect();
+                let mut ex = agendar(e, &p, &canal, primeiro, &memoria, None, None);
+                ex.sequencia = restante;
+                if !eh_conversa(&p) {
+                    ex = ex.com_trabalho(Trabalho {
+                        objetivo: texto.clone(),
+                        etapa: "Atenda ao pedido do operador.".into(),
+                        corrigir_formato: false,
+                        coordenador: None,
+                    });
+                }
+                vec![ex]
+            } else {
+                Vec::new()
+            };
             e.podar_mensagens(&projeto);
             Ok(fila)
         })
@@ -1208,6 +1265,7 @@ pub(super) async fn executar_tarefa(
                 trabalho: None,
                 debate: None,
                 eh_avaliacao: false,
+                sequencia: Vec::new(),
             }
             .com_trabalho(Trabalho {
                 objetivo: format!("{}\n{}", t.titulo, t.descricao),
@@ -1278,19 +1336,30 @@ async fn rodar(est: Arc<Estacao>, ex: Execucao) {
             }
             let mut fila = Vec::new();
             let mut concluido = ok;
-            if ok && let Some(p) = e.projeto(&projeto).cloned() {
-                if let Some(trabalho) = &ex.trabalho {
-                    match continuar_trabalho(e, &p, &ex, trabalho, &resposta) {
-                        Ok(prox) => fila.extend(prox),
-                        Err(motivo) => {
-                            concluido = false;
-                            if let Some(m) = e.mensagem_mut(&ex.mensagem) {
-                                m.estado = "erro".into();
-                                m.texto.push_str(&format!("\n\n{motivo}"));
+            if let Some(p) = e.projeto(&projeto).cloned() {
+                if ok {
+                    if let Some(trabalho) = &ex.trabalho {
+                        match continuar_trabalho(e, &p, &ex, trabalho, &resposta) {
+                            Ok(prox) => {
+                                if prox.is_empty() && !ex.sequencia.is_empty() {
+                                    fila = proximos(e, &p, &ex);
+                                } else {
+                                    fila.extend(prox);
+                                }
+                            }
+                            Err(motivo) => {
+                                concluido = false;
+                                if let Some(m) = e.mensagem_mut(&ex.mensagem) {
+                                    m.estado = "erro".into();
+                                    m.texto.push_str(&format!("\n\n{motivo}"));
+                                }
                             }
                         }
+                    } else {
+                        fila = proximos(e, &p, &ex);
                     }
-                } else {
+                } else if !parada && !ex.sequencia.is_empty() {
+                    // Se um agente falhou sem o operador parar, os próximos da fila ainda respondem.
                     fila = proximos(e, &p, &ex);
                 }
                 e.podar_mensagens(&p.id);

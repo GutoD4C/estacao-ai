@@ -13,12 +13,16 @@ mod consumo;
 pub(crate) mod estado;
 mod execucao;
 mod http;
+mod kernel_autonomo;
+mod kernel_lua;
+mod llm_geral;
 mod memoria;
 pub(crate) mod nostr;
 mod processo;
 mod terminal;
 #[cfg(test)]
 mod testes;
+mod unificacao;
 mod youtube;
 
 pub(crate) use atualizacao::{api_aplicar_atualizacao, api_atualizacao};
@@ -28,6 +32,7 @@ pub(crate) use http::{
     api_acao, api_estado, pagina_agentes, pagina_chat, pagina_consumo, pagina_projeto,
     pagina_projetos,
 };
+pub(crate) use kernel_lua::{api_kernel_config, api_kernel_estado, api_kernel_executar};
 pub(crate) use memoria::{
     api_contexto, api_estante, api_exportar_memorias, api_importar_memorias,
     api_inspecionar_memoria, api_resumo_memorias,

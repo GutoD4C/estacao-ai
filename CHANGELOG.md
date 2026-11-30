@@ -8,6 +8,20 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-11-30
+
+### Added
+
+- **Núcleo autônomo em Lua 5.4 (`kernel.lua` + `mlua` vendored)** ([`kernel_lua.rs`](crates/ai-memory-web/src/estacao/kernel_lua.rs), [`kernel.lua`](crates/ai-memory-web/src/estacao/lua/kernel.lua)): VM Lua isolada com APIs tipadas (`estacao.*`), agendador periódico, rotas `/estacao/api/kernel*` e painel **"Núcleo Autônomo (.lua) & LLM Geral"** para inspecionar/customizar o script, controlar orçamento de tokens e executar ciclos autônomos sem delegação manual.
+- **LLM Geral mais capaz com auto-substituição** ([`llm_geral.rs`](crates/ai-memory-web/src/estacao/llm_geral.rs)): ranqueia provedores API e CLIs locais autenticadas, acompanha taxa de erro, qualidade de mesclagem e orçamento diário/por ciclo, e promove automaticamente outro candidato quando o modelo atual falha ou fica atrás em desempenho.
+- **Unificação física de projetos e otimização autônoma** ([`unificacao.rs`](crates/ai-memory-web/src/estacao/unificacao.rs), [`kernel_autonomo.rs`](crates/ai-memory-web/src/estacao/kernel_autonomo.rs)): consolida múltiplos chats/projetos sobre o mesmo assunto sob nome e escopo canônicos (Estação + Wiki/SQLite via `Wiki::merge_project`), detecta repetições em código/uso/conversas, otimiza diretamente na pasta do projeto e publica relatório + aprendizados.
+- **Grafo de conhecimento orientado a aprendizados por projeto** ([`graph.rs`](crates/ai-memory-web/src/routes/graph.rs), [`estacao-grafo.js`](crates/ai-memory-web/static/estacao-grafo.js)): conecta projetos unificados aos relatórios de unificação/otimização e nós de aprendizado, destacando **"O que está sendo aprendido"** no inspetor lateral.
+
+### Fixed
+
+- **Diálogo sequencial entre agentes no chat** ([`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs)): turnos enfileirados em sequência para que cada agente monte seu raciocínio somente após o anterior terminar e já enxergue a última fala e contexto atualizado.
+- **Modal de importar/inspecionar memória e responsividade de menus** ([`estacao-memoria.js`](crates/ai-memory-web/static/estacao-memoria.js), [`tailwind.config.js`](crates/ai-memory-web/tailwind.config.js), [`base.html`](crates/ai-memory-web/templates/base.html), [`input.css`](crates/ai-memory-web/static/input.css), [`estacao.css`](crates/ai-memory-web/static/estacao.css), [`estacao.js`](crates/ai-memory-web/static/estacao.js)): rodapé fixo com corpo rolável no modal sem exigir redução de zoom, classes Tailwind completas, remoção do botão `☰ Menu` duplicado e ajuste do grid para janelas de `1120px+`.
+
 ## [1.7.8] — 2026-11-29
 
 ### Changed

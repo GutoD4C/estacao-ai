@@ -380,6 +380,20 @@ pub(crate) struct CatalogoQuery {
     atualizar: Option<String>,
 }
 
+pub(super) async fn provedores_catalogo() -> Vec<Provedor> {
+    let mut cache = cache_catalogo().lock().await;
+    let vencido = cache
+        .as_ref()
+        .is_none_or(|(quando, _)| quando.elapsed() > Duration::from_secs(600));
+    if vencido {
+        *cache = Some((std::time::Instant::now(), montar_catalogo().await));
+    }
+    cache
+        .as_ref()
+        .map(|(_, lista)| lista.clone())
+        .unwrap_or_default()
+}
+
 /// CLIs de IA instaladas aqui e os modelos de cada uma (cache de 10 min).
 pub(crate) async fn api_catalogo(
     axum::extract::Query(q): axum::extract::Query<CatalogoQuery>,

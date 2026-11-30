@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use super::catalogo::auto_configurar;
 use super::consumo::configurar_statusline_claude;
 use super::estado::{
-    Agente, AvaliacaoAgente, Estacao, Mensagem, NostrContato, NostrPerfil, PAPEIS, Papel, Projeto,
-    Tarefa, agente_pertence_a_projeto, agora, estacao, grupo_do_agente, limite_agentes_por_pessoa,
-    papel,
+    Agente, AvaliacaoAgente, Estacao, KernelConfig, Mensagem, NostrContato, NostrPerfil, PAPEIS,
+    Papel, Projeto, RelatorioKernel, Tarefa, TrocaLlmGeral, agente_pertence_a_projeto, agora,
+    estacao, grupo_do_agente, limite_agentes_por_pessoa, papel,
 };
 use super::execucao::{
     avaliar_com_mediador, enviar, executar_tarefa, iniciar_debate, verificar_ideias,
@@ -111,6 +111,9 @@ struct EstadoResposta<'a> {
     /// Modelos cuja CLI não foi encontrada no PATH do serviço.
     cli_ausente: Vec<String>,
     papeis: &'static [Papel],
+    kernel_config: &'a KernelConfig,
+    llm_trocas: &'a [TrocaLlmGeral],
+    kernel_relatorios: &'a [RelatorioKernel],
 }
 
 #[derive(Serialize)]
@@ -129,6 +132,7 @@ pub(crate) async fn api_estado(
     State(state): State<Arc<WebState>>,
     viewer: Option<axum::Extension<ai_memory_core::AuthorizedViewer>>,
 ) -> Response {
+    super::kernel_lua::iniciar_scheduler_kernel(Arc::clone(&state));
     let estado = estacao(&state).estado.lock().await.clone();
     let projetos = state
         .reader
@@ -208,6 +212,9 @@ pub(crate) async fn api_estado(
         memorias,
         cli_ausente,
         papeis: PAPEIS,
+        kernel_config: &estado.kernel_config,
+        llm_trocas: &estado.llm_trocas,
+        kernel_relatorios: &estado.kernel_relatorios,
     })
     .into_response()
 }

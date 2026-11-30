@@ -203,13 +203,20 @@ async fn build_estacao_graph(
         }
         for p in e.projetos.iter().take(14) {
             let is_chat = eh_conversa(p);
+            let mut tooltip = format!("{}: {}", if is_chat { "Chat" } else { "Projeto" }, p.nome);
+            if !p.unificado_de.is_empty() {
+                tooltip.push_str(&format!(" · Unificado de: {}", p.unificado_de.join(", ")));
+            }
+            if p.ultima_otimizacao_em > 0 {
+                tooltip.push_str(" · Otimizado pelo núcleo .lua");
+            }
             let p_idx = add_node(
                 &mut raw_nodes,
                 &mut index,
                 format!("pr:{}", p.id),
                 RawNode {
                     label: p.nome.clone(),
-                    tooltip: format!("{}: {}", if is_chat { "Chat" } else { "Projeto" }, p.nome),
+                    tooltip,
                     href: if is_chat {
                         "chat".into()
                     } else {
@@ -233,13 +240,80 @@ async fn build_estacao_graph(
                     format!("mem:{ws}/{proj}"),
                     RawNode {
                         label: format!("{ws}/{proj}"),
-                        tooltip: format!("Memória ligada: {ws}/{proj}"),
+                        tooltip: format!("Memória ligada ao projeto {}: {ws}/{proj}", p.nome),
                         href: graph_href(ws, proj),
                         color: "#06b6d4",
                         kind: "Memória",
                     },
                 );
                 raw_edges.push((p_idx, m_idx));
+            }
+        }
+        // Liga relatórios autônomos do kernel (.lua) e os aprendizados extraídos diretamente aos projetos.
+        for rel in e.kernel_relatorios.iter().take(14) {
+            let is_unif = rel.tipo == "unificacao";
+            let r_idx = add_node(
+                &mut raw_nodes,
+                &mut index,
+                format!("rel:{}", rel.id),
+                RawNode {
+                    label: rel.titulo.clone(),
+                    tooltip: format!(
+                        "[{} · {}] {}",
+                        if is_unif {
+                            "Unificação"
+                        } else {
+                            "Otimização"
+                        },
+                        rel.llm_utilizada,
+                        rel.resumo
+                    ),
+                    href: if rel.projeto_id.is_empty() {
+                        "projetos".into()
+                    } else {
+                        format!("projetos/{}", encode_segment(&rel.projeto_id))
+                    },
+                    color: if is_unif { "#14b8a6" } else { "#ec4899" },
+                    kind: if is_unif {
+                        "Unificação"
+                    } else {
+                        "Otimização"
+                    },
+                },
+            );
+            if !rel.projeto_id.is_empty()
+                && let Some(&p_idx) = index.get(&format!("pr:{}", rel.projeto_id))
+            {
+                raw_edges.push((p_idx, r_idx));
+            }
+            if !rel.escopo.is_empty()
+                && let Some(&m_idx) = index.get(&format!("mem:{}", rel.escopo))
+            {
+                raw_edges.push((m_idx, r_idx));
+            }
+            for (i, ap) in rel.aprendizados.iter().take(4).enumerate() {
+                let ap_idx = add_node(
+                    &mut raw_nodes,
+                    &mut index,
+                    format!("apr:{}:{i}:{}", rel.projeto_id, ap),
+                    RawNode {
+                        label: ap.clone(),
+                        tooltip: format!("Aprendizado em '{}': {}", rel.projeto_nome, ap),
+                        href: if rel.projeto_id.is_empty() {
+                            "projetos".into()
+                        } else {
+                            format!("projetos/{}", encode_segment(&rel.projeto_id))
+                        },
+                        color: "#a855f7",
+                        kind: "Aprendizado",
+                    },
+                );
+                raw_edges.push((r_idx, ap_idx));
+                if !rel.projeto_id.is_empty()
+                    && let Some(&p_idx) = index.get(&format!("pr:{}", rel.projeto_id))
+                {
+                    raw_edges.push((p_idx, ap_idx));
+                }
             }
         }
         for t in e
