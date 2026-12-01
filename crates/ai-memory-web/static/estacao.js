@@ -401,9 +401,7 @@ function carregar(){
       atualizarRedeContatos();
       if(E&&Array.isArray(E.agentes)&&E.agentes.length===0&&!window.__estacaoAutoConfigurado){
         window.__estacaoAutoConfigurado=true;
-        return api({tipo:"auto_configurar",grupo:"projetos"})
-          .catch(function(){})
-          .then(function(){return api({tipo:"auto_configurar",grupo:"chat"});})
+        return api({tipo:"auto_configurar",grupo:"chat"})
           .catch(function(){})
           .then(function(){
             if(!ultimaCarga){
@@ -430,6 +428,7 @@ function agente(id){return (E&&E.agentes||[]).find(function(a){return a.id===id;
 function cliAusente(id){return (E&&E.cli_ausente||[]).indexOf(id)>=0;}
 function nomeAutor(id){
   if(id==="voce")return "Você";
+  if(id==="nucleo")return "Núcleo .lua";
   var a=agente(id);
   return a?a.nome:id;
 }
@@ -450,6 +449,7 @@ function avClasse(forn){
 }
 function avatar(a,sm){
   if(a==="voce")return h("span",{class:"av av-outro"+(sm?" sm":""),texto:"VC"});
+  if(a==="nucleo")return h("span",{class:"av av-outro"+(sm?" sm":""),texto:"⚙"});
   var ag=typeof a==="string"?agente(a):a;
   var nome=ag?ag.nome:String(a||"?"),forn=ag?ag.fornecedor:"outro";
   return h("span",{class:"av "+avClasse(forn)+(sm?" sm":""),texto:iniciais(nome)});
@@ -1300,24 +1300,23 @@ function abrirModalAutoConfig(grupoAtual,papeisGrupo,okBox){
 
 function telaModelos(){
   if(!CATALOGO)carregarCatalogo();
-  var agProj=E.agentes.filter(function(a){return grupoDoAgente(a)==="projetos";});
+  var projsNucleo=(E.projetos||[]).filter(function(p){return !ehChat(p);});
   var agChat=E.agentes.filter(function(a){return grupoDoAgente(a)==="chat";});
-  var grupoAtual=GRUPOS_PAPEL.find(function(g){return g.id===abaModelos;})||GRUPOS_PAPEL[0];
-  var listaAgentes=abaModelos==="chat"?agChat:agProj;
-  var papeisGrupo=(E.papeis||[]).filter(function(pp){return pp.grupo===grupoAtual.id;});
+  var grupoChat=GRUPOS_PAPEL.find(function(g){return g.id==="chat";})||GRUPOS_PAPEL[0];
+  var papeisChat=(E.papeis||[]).filter(function(pp){return pp.grupo==="chat";});
 
   var box=erroBox();
   var ok=h("p",{class:"ok-msg"});
   raiz.append(
     h("div",{class:"head-bar"},[
       h("div",{},[
-        h("h1",{texto:"Modelos de IA"}),
-        h("p",{class:"sub",texto:"Escolha a ferramenta e o modelo; a Estação configura e distribui os papéis da aba ativa entre provedores."})
+        h("h1",{texto:"Modelos de IA & Núcleos .lua"}),
+        h("p",{class:"sub",texto:"Projetos operam exclusivamente com Núcleo .lua autônomo + LLM dedicada por projeto. A aba Chat mantém seus agentes de diálogo."})
       ]),
       h("div",{class:"row"},[
         h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo .lua & LLM Geral",onclick:function(){abrirModalKernelLua("");}}),
-        h("button",{type:"button",class:"secondary-button",title:"Escolhe quantos agentes criar para cada papel usando as ferramentas selecionadas",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}}),
-        h("button",{type:"button",class:"primary-button",texto:"+ Adicionar modelo",onclick:function(){abrirAssistente(null,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}})
+        abaModelos==="chat"?h("button",{type:"button",class:"secondary-button",title:"Escolhe quantos agentes criar para cada papel de Chat usando as ferramentas selecionadas",texto:"Configurar automático (Chat)",onclick:function(){abrirModalAutoConfig(grupoChat,papeisChat,ok);}}):null,
+        abaModelos==="chat"?h("button",{type:"button",class:"primary-button",texto:"+ Adicionar agente (Chat)",onclick:function(){abrirAssistente(null,{funcao:"pessoa",grupoPadrao:"chat"});}}):null
       ])
     ]),
     box,
@@ -1344,7 +1343,7 @@ function telaModelos(){
       h("span",{class:"pill est-justify-self-start "+st.cls,texto:st.txt}),
       p.dica?h("p",{class:"muted est-m-0 est-text-11px",texto:p.dica}):null,
       p.instalado?h("div",{class:"row est-gap-6px"},[
-        ativa?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Adicionar",onclick:function(){abrirAssistente(p,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}}):null,
+        ativa&&abaModelos==="chat"?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Adicionar ao Chat",onclick:function(){abrirAssistente(p,{funcao:"pessoa",grupoPadrao:"chat"});}}):null,
         ativa
           ?h("button",{type:"button",class:"quiet-button btn-parar",title:"Remove esta ferramenta da lista selecionável neste computador",texto:"Remover",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:false}).catch(falha(box));}})
           :h("button",{type:"button",class:"secondary-button est-flex-1",title:"Reativa esta ferramenta neste computador",texto:"+ Ativar ferramenta",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:true}).catch(falha(box));}})
@@ -1353,46 +1352,93 @@ function telaModelos(){
   });
   raiz.append(ferr);
 
-  // 2. Modelos de Projetos e Chat (SEGUNDO)
-  raiz.append(h("div",{class:"tabs-bar",role:"tablist","aria-label":"Categorias de modelos"},[
+  // 2. Núcleos .lua por Projeto vs Agentes do Chat (SEGUNDO)
+  raiz.append(h("div",{class:"tabs-bar",role:"tablist","aria-label":"Categorias de execução"},[
     h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="projetos"),onclick:function(){abaModelos="projetos";desenhar();}},[
-      "Projetos",
-      h("span",{class:"tab-count",texto:String(agProj.length)})
+      "Núcleos de Projetos (.lua)",
+      h("span",{class:"tab-count",texto:String(projsNucleo.length)})
     ]),
     h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="chat"),onclick:function(){abaModelos="chat";desenhar();}},[
-      "Chat",
+      "Chat (Agentes)",
       h("span",{class:"tab-count",texto:String(agChat.length)})
     ])
   ]));
 
+  if(abaModelos==="projetos"){
+    raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-20px est-mb-10px"},[
+      h("h2",{class:"est-m-0",texto:"Núcleos .lua por Projeto ("+projsNucleo.length+")"}),
+      h("button",{type:"button",class:"secondary-button est-text-11-5px",texto:"⚙ Abrir Núcleo Global",onclick:function(){abrirModalKernelLua("");}})
+    ]));
+    if(!projsNucleo.length){
+      raiz.append(h("div",{class:"card est-text-align-center est-p-28px"},[
+        h("strong",{texto:"Nenhum projeto criado ainda"}),
+        h("p",{class:"muted est-m-6px-0-14px",texto:"Cada projeto ganha seu próprio Núcleo .lua e uma LLM dedicada que evolui a pasta de forma autônoma a partir da sua 1ª mensagem."}),
+        h("div",{class:"row est-justify-center"},[
+          h("button",{type:"button",class:"primary-button",texto:"+ Novo projeto",onclick:function(){irPara("projetos");}})
+        ])
+      ]));
+    }else{
+      var gn=h("div",{class:"grid"});
+      projsNucleo.forEach(function(p){
+        var nc=p.nucleo||{};
+        var llmAtiva=nc.llm_ativa;
+        gn.append(h("div",{class:"card p-card"},[
+          h("div",{class:"p-card-head"},[
+            h("span",{class:"av av-outro",texto:"⚙"}),
+            h("div",{class:"est-min-w-0 est-flex-1"},[
+              h("h3",{texto:p.nome}),
+              h("p",{class:"muted",texto:llmAtiva?(llmAtiva.rotulo||llmAtiva.chave):"LLM selecionada automaticamente na 1ª execução"})
+            ]),
+            h("span",{class:"pill "+(nc.ativo!==false?"ok":""),texto:nc.ativo!==false?"● Núcleo ativo":"Pausado"})
+          ]),
+          p.objetivo_inicial?h("p",{class:"muted est-m-0 est-text-11px",texto:"Diretriz inicial: "+p.objetivo_inicial}):h("p",{class:"muted est-m-0 est-text-11px",texto:"Sem diretriz inicial — envie a 1ª mensagem no workspace."}),
+          h("div",{class:"row"},[
+            h("span",{class:"pill accent",texto:"Tokens hoje: "+Number(nc.tokens_hoje||0)+" / "+Number(nc.orcamento_tokens_dia||1000000)}),
+            (p.llm_trocas&&p.llm_trocas.length)?h("span",{class:"pill",texto:p.llm_trocas.length+" auto-troca(s)"}):null,
+            nc.aguardando_confirmacao?h("span",{class:"pill warn",texto:"Aguardando confirmação"}):null
+          ]),
+          h("div",{class:"p-card-foot"},[
+            h("span",{class:"muted mono corta",title:p.pasta||"",texto:p.pasta||"Sem pasta"}),
+            h("div",{class:"row"},[
+              h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo .lua",onclick:function(){abrirModalKernelLua(p.id);}}),
+              h("button",{type:"button",class:"primary-button",texto:"Abrir →",onclick:function(){irPara("projetos/"+encodeURIComponent(p.id));}})
+            ])
+          ])
+        ]));
+      });
+      raiz.append(gn);
+    }
+    return;
+  }
+
   raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-20px est-mb-10px"},[
-    h("h2",{class:"est-m-0",texto:"Modelos de "+grupoAtual.rot+" ("+listaAgentes.length+")"}),
-    listaAgentes.length?h("button",{type:"button",class:"quiet-button btn-parar est-text-11-5px",texto:"Excluir todos de "+grupoAtual.rot,onclick:function(){
+    h("h2",{class:"est-m-0",texto:"Agentes do Chat ("+agChat.length+")"}),
+    agChat.length?h("button",{type:"button",class:"quiet-button btn-parar est-text-11-5px",texto:"Excluir todos do Chat",onclick:function(){
       confirmarAcao({
-        titulo:"Excluir todos os modelos de "+grupoAtual.rot+"?",
-        mensagem:"Todos os "+listaAgentes.length+" modelos de "+grupoAtual.rot+" serão removidos e sairão de todos os projetos.",
+        titulo:"Excluir todos os agentes de Chat?",
+        mensagem:"Todos os "+agChat.length+" agentes de Chat serão removidos.",
         textoConfirmar:"Excluir todos",
         perigo:true
       }).then(function(sim){
         if(!sim)return;
-        api({tipo:"excluir_agentes_grupo",grupo:grupoAtual.id}).then(function(){
-          ok.textContent="✓ Todos os modelos de "+grupoAtual.rot+" foram excluídos.";
-          mostrarToast("Modelos excluídos");
+        api({tipo:"excluir_agentes_grupo",grupo:"chat"}).then(function(){
+          ok.textContent="✓ Todos os agentes de Chat foram excluídos.";
+          mostrarToast("Agentes excluídos");
         }).catch(falha(box));
       });
     }}):null
   ]));
-  if(!listaAgentes.length){
+  if(!agChat.length){
     raiz.append(h("div",{class:"card est-text-align-center est-p-28px"},[
-      h("strong",{texto:"Nenhum modelo de "+grupoAtual.rot+" cadastrado ainda"}),
-      h("p",{class:"muted est-m-6px-0-14px",texto:"Clique em “Configurar automático ("+grupoAtual.rot+")” para escolher quantos agentes criar por papel usando as ferramentas selecionadas."}),
+      h("strong",{texto:"Nenhum agente de Chat cadastrado ainda"}),
+      h("p",{class:"muted est-m-6px-0-14px",texto:"Clique em “Configurar automático (Chat)” para criar agentes de conversa com os modelos selecionados."}),
       h("div",{class:"row est-justify-center"},[
-        h("button",{type:"button",class:"primary-button",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}})
+        h("button",{type:"button",class:"primary-button",texto:"Configurar automático (Chat)",onclick:function(){abrirModalAutoConfig(grupoChat,papeisChat,ok);}})
       ])
     ]));
   }else{
     var g=h("div",{class:"grid"});
-    listaAgentes.forEach(function(a){
+    agChat.forEach(function(a){
       var ausente=cliAusente(a.id),pv=provedor(a.fornecedor);
       var semLogin=pv&&pv.login===false;
       var st=ausente?{cls:"err",txt:"⚠ CLI ausente"}:semLogin?{cls:"warn",txt:"⚠ Login necessário"}:{cls:"ok",txt:"● Pronto"};
@@ -1463,13 +1509,13 @@ function telaModelos(){
     raiz.append(g);
   }
 
-  // 3. Papéis pré-definidos por último, em formato de lista organizada
+  // 3. Papéis pré-definidos de Chat
   var papeisLista=h("div",{class:"role-list"},[
     h("div",{class:"role-list-head"},[
-      h("strong",{class:"est-text-14px",texto:"Papéis de "+grupoAtual.rot}),
-      h("span",{class:"muted",texto:grupoAtual.id==="projetos"?"funções de trabalho nos projetos":"perfis de conversa e debate"})
+      h("strong",{class:"est-text-14px",texto:"Papéis de "+grupoChat.rot}),
+      h("span",{class:"muted",texto:"perfis de conversa e debate no Chat"})
     ])
-  ].concat(papeisGrupo.map(function(pp){
+  ].concat(papeisChat.map(function(pp){
     var atribuidos=E.agentes.filter(function(a){return a.funcao===pp.id;});
     return h("div",{class:"role-row"},[
       h("div",{class:"role-row-main"},[
@@ -1482,7 +1528,7 @@ function telaModelos(){
       h("button",{type:"button",class:"secondary-button est-p-6px-12px est-text-12px est-flex-shrink-0",texto:"+ Criar",onclick:function(){abrirAssistente(null,{funcao:pp.id});}})
     ]);
   })));
-  raiz.append(h("h2",{texto:"Papéis pré-definidos · "+grupoAtual.rot}),papeisLista);
+  raiz.append(h("h2",{texto:"Papéis pré-definidos · "+grupoChat.rot}),papeisLista);
 }
 
 /* ================================================================ CHAT (sessões de conversa em balões) */
@@ -2222,8 +2268,7 @@ function seletorModelos(sel,op){
 }
 
 function renderFormProjeto(p,box,depois){
-  p=p||{id:"",nome:"",descricao:"",pasta:"",agentes:[],memoria:"",contexto:"",compartilhado:abaProjetosFiltro==="compartilhados",membros_npub:[]};
-  var limiteSala=limiteAgentesSala(p);
+  p=p||{id:"",nome:"",descricao:"",pasta:"",agentes:[],memoria:"",contexto:"",objetivo_inicial:"",compartilhado:abaProjetosFiltro==="compartilhados",membros_npub:[]};
   var nome=h("input",{required:true,value:p.nome,placeholder:"Ex.: Estação-ai, Transporte AIPF"});
   var desc=h("textarea",{placeholder:"Objetivo do projeto, stack principal…"});
   desc.value=p.descricao||"";
@@ -2241,10 +2286,10 @@ function renderFormProjeto(p,box,depois){
       if(m&&m.pasta)pasta.value=m.pasta;
     }
   });
-  var ctx=h("textarea",{placeholder:"Regras e contexto deste projeto (injetado em todos os modelos do projeto)"});
+  var objIni=h("textarea",{placeholder:"Diretriz inicial do Núcleo .lua (opcional — também é registrada automaticamente na 1ª mensagem enviada neste projeto)"});
+  objIni.value=p.objetivo_inicial||"";
+  var ctx=h("textarea",{placeholder:"Regras e contexto deste projeto (injetado no Núcleo .lua e prompts do projeto)"});
   ctx.value=p.contexto||"";
-  var agsProj=(p.agentes||[]).filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).slice(0,limiteSala);
-  var ags=seletorModelos(agsProj,{grupo:"projetos",atalhos:true,limite:limiteSala});
 
   return h("form",{class:"est-grid est-gap-11px",onsubmit:function(ev){
     ev.preventDefault();
@@ -2253,9 +2298,10 @@ function renderFormProjeto(p,box,depois){
       nome:nome.value,
       descricao:desc.value,
       pasta:pasta.value,
-      agentes:ags.valor(),
+      agentes:[],
       memoria:memCustom.value.trim(),
       contexto:ctx.value,
+      objetivo_inicial:objIni.value.trim(),
       compartilhado:Boolean(p.compartilhado),
       membros_npub:p.membros_npub||[]
     }}).then(function(res){
@@ -2265,11 +2311,11 @@ function renderFormProjeto(p,box,depois){
   }},[
     campo("Nome do projeto",nome),
     campo("Descrição",desc),
-    campo("Pasta onde os modelos trabalham",pasta),
-    h("div",{},[h("span",{class:"muted est-block est-mb-6px est-weight-600",texto:"Modelos / aplicações de IA designados (limite: "+limiteSala+" por pessoa)"}),ags]),
+    campo("Pasta onde o Núcleo .lua trabalha",pasta),
+    campo("Diretriz inicial do Núcleo .lua (1ª mensagem / foco contínuo)",objIni),
     campo("Memória ligada",memSel),
     campo("Escopo de memória (workspace/projeto)",memCustom),
-    campo("Contexto do projeto (injetado em todo prompt)",ctx),
+    campo("Contexto e regras do projeto",ctx),
     box,
     h("div",{class:"row est-justify-space-between"},[
       p.id?h("button",{type:"button",class:"quiet-button est-color-danger",texto:"Excluir projeto",onclick:function(){
@@ -2298,21 +2344,35 @@ function abrirModalProjeto(p,depois){
 }
 
 function abrirModalKernelLua(projetoId){
-  abrirModal("Núcleo Autônomo (.lua) & LLM Geral",function(card){
+  var pAlvo=projetoId?E.projetos.find(function(x){return x.id===projetoId;}):null;
+  var titModal=pAlvo?("Núcleo .lua · "+pAlvo.nome):"Núcleo Autônomo (.lua) & LLM Geral";
+  abrirModal(titModal,function(card){
     var box=erroBox();
     var body=h("div",{class:"est-grid est-gap-12px"});
-    body.append(h("p",{class:"muted",texto:"Carregando estado do kernel .lua, ranking da LLM Geral e relatórios autônomos…"}));
+    body.append(h("p",{class:"muted",texto:"Carregando estado do kernel .lua, ranking da LLM e relatórios autônomos…"}));
     card.append(box,body,h("div",{class:"row est-justify-flex-end"},[
       h("button",{type:"button",class:"secondary-button",texto:"Fechar",onclick:tentarFecharModal})
     ]));
 
-    function carregar(){
-      requisicao("estacao/api/kernel").then(function(data){
+    function lerJsonKernel(r){
+      if(!r.ok){
+        return r.text().then(function(t){
+          throw new Error((t&&t.trim())?t:("HTTP "+r.status));
+        });
+      }
+      return r.json();
+    }
+
+    function carregarKernel(){
+      var urlKernel="estacao/api/kernel"+(projetoId?("?projeto="+encodeURIComponent(projetoId)):"");
+      requisicao(urlKernel,{headers:{"X-Estacao-UI":"1"}}).then(lerJsonKernel).then(function(data){
         var cfg=data.config||{};
         var ativoChk=h("input",{type:"checkbox"});
         ativoChk.checked=cfg.ativo!==false;
         var orcCiclo=h("input",{type:"number",value:String(cfg.orcamento_tokens_ciclo||120000)});
         var orcDia=h("input",{type:"number",value:String(cfg.orcamento_tokens_dia||1000000)});
+        var objInput=projetoId?h("textarea",{placeholder:"Diretriz inicial do projeto (1ª mensagem que orienta o Núcleo .lua)"}):null;
+        if(objInput)objInput.value=data.objetivo_inicial||"";
         var selLlm=h("select",{});
         (data.candidatos_llm||[]).forEach(function(c){
           var m=c.modelo||{};
@@ -2350,8 +2410,15 @@ function abrirModalKernelLua(projetoId){
         function salvarCfg(restaurar){
           requisicao("estacao/api/kernel/config",{
             method:"POST",
-            headers:{"content-type":"application/json"},
+            credentials:"same-origin",
+            headers:{
+              "Content-Type":"application/json",
+              "X-Estacao-UI":"1",
+              "X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")
+            },
             body:JSON.stringify({
+              projeto_id:projetoId||"",
+              objetivo_inicial:objInput?objInput.value:null,
               ativo:ativoChk.checked,
               orcamento_tokens_ciclo:Number(orcCiclo.value)||120000,
               orcamento_tokens_dia:Number(orcDia.value)||1000000,
@@ -2359,9 +2426,10 @@ function abrirModalKernelLua(projetoId){
               script_lua:restaurar?null:luaEditor.value,
               restaurar_padrao:Boolean(restaurar)
             })
-          }).then(function(){
+          }).then(lerJsonKernel).then(function(){
             mostrarToast(restaurar?"Script kernel.lua restaurado":"Configuração do Núcleo .lua salva");
-            carregar();
+            carregarKernel();
+            return carregar();
           }).catch(falha(box));
         }
 
@@ -2369,22 +2437,28 @@ function abrirModalKernelLua(projetoId){
           saidaCiclo.textContent="Executando ciclo autônomo do kernel .lua…";
           requisicao("estacao/api/kernel/executar",{
             method:"POST",
-            headers:{"content-type":"application/json"},
+            credentials:"same-origin",
+            headers:{
+              "Content-Type":"application/json",
+              "X-Estacao-UI":"1",
+              "X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")
+            },
             body:JSON.stringify({calibrar:Boolean(calibrar),projeto_id:projetoId||""})
-          }).then(function(res){
+          }).then(lerJsonKernel).then(function(res){
             mostrarToast(res.resumo||"Ciclo autônomo concluído");
-            carregar();
-            carregarEstado();
+            carregarKernel();
+            return carregar();
           }).catch(falha(box));
         }
 
         body.replaceChildren(
           h("div",{class:"card est-p-12px est-grid est-gap-8px"},[
             h("div",{class:"row est-justify-space-between est-items-center"},[
-              h("label",{class:"row est-gap-6px"},[ativoChk,h("strong",{texto:"Execução autônoma periódica ativa"})]),
+              h("label",{class:"row est-gap-6px"},[ativoChk,h("strong",{texto:projetoId?"Núcleo autônomo deste projeto ativo":"Execução autônoma periódica ativa"})]),
               h("span",{class:"pill accent",texto:"Tokens hoje: "+Number(cfg.tokens_hoje||0)+" / "+Number(cfg.orcamento_tokens_dia||0)})
             ]),
-            campo("LLM Geral ativa (auto-substituída quando outra supera em mesclagem/entrega)",selLlm),
+            campo(projetoId?"LLM dedicada deste projeto (auto-substituída se perder eficiência)":"LLM Geral ativa (auto-substituída quando outra supera em mesclagem/entrega)",selLlm),
+            objInput?campo("Diretriz inicial (1ª mensagem que guia este Núcleo)",objInput):null,
             h("div",{class:"grid est-grid-cols-180px"},[
               campo("Teto tokens por ciclo",orcCiclo),
               campo("Teto tokens por dia",orcDia)
@@ -2398,14 +2472,14 @@ function abrirModalKernelLua(projetoId){
             ])
           ]),
           campo("Arquitetura do Núcleo (kernel.lua"+(data.script_customizado?" · customizado":" · padrão")+")",luaEditor),
-          trocasLista.length?h("div",{class:"est-grid est-gap-6px"},[h("strong",{texto:"Histórico de auto-substituições da LLM Geral"})].concat(trocasLista)):null,
+          trocasLista.length?h("div",{class:"est-grid est-gap-6px"},[h("strong",{texto:"Histórico de auto-substituições de LLM"})].concat(trocasLista)):null,
           h("div",{class:"est-grid est-gap-6px"},[
             h("strong",{texto:"Relatórios autônomos recentes ("+(data.relatorios||[]).length+")"})
-          ].concat(relsLista.length?relsLista:[h("p",{class:"muted",texto:"Nenhum relatório gerado ainda. Execute o ciclo acima para detectar contextos unificáveis e otimizações."})]))
+          ].concat(relsLista.length?relsLista:[h("p",{class:"muted",texto:"Nenhum relatório gerado ainda. Execute o ciclo acima para detectar melhorias e otimizações."})]))
         );
       }).catch(falha(box));
     }
-    carregar();
+    carregarKernel();
   });
 }
 
@@ -2434,9 +2508,10 @@ function ativarMemoria(m,abrirDireto){
     nome:nomeProjetoMemoria(m.escopo),
     descricao:"Projeto ligado à memória "+m.escopo,
     pasta:m.pasta||"",
-    agentes:E.agentes.filter(function(a){return grupoDoAgente(a)==="projetos";}).map(function(a){return a.id;}),
+    agentes:[],
     memoria:m.escopo,
-    contexto:""
+    contexto:"",
+    objetivo_inicial:""
   };
   if(abrirDireto){
     api({tipo:"salvar_projeto",projeto:base}).then(function(res){
@@ -2460,7 +2535,7 @@ function telaProjetos(){
     h("div",{class:"head-bar"},[
       h("div",{},[
         h("h1",{texto:"Projetos"}),
-        h("p",{class:"sub",texto:"Workspace 2D dinâmico com Pensador coordenando entregas, lista viva de tarefas e multi-terminal integrado. Pessoais (até 10 agentes) ou Compartilhados via Nostr (5/pessoa para 2 pessoas · 3/pessoa para 3+)."})
+        h("p",{class:"sub",texto:"Workspace 2D onde cada projeto possui seu próprio Núcleo .lua + LLM dedicada que segue sua 1ª mensagem, interage com você e resolve melhorias sozinho, com multi-terminal integrado."})
       ]),
       h("div",{class:"row"},[
         botaoConvites(),botaoContaNostr(),
@@ -2490,30 +2565,29 @@ function telaProjetos(){
     var exec=ts.filter(function(t){return t.status==="executando";}).length;
     var conc=ts.filter(function(t){return t.status==="concluida";}).length;
     var mem=(E.memorias||[]).find(function(m){return m.escopo===p.memoria;});
-    var agProjP=p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
+    var nc=p.nucleo||{};
+    var llmProj=nc.llm_ativa;
     var ehMeu=!p.dono_npub||p.dono_npub===meuNpub();
     var pessoas=contarPessoasSala(p);
-    var lim=limiteAgentesSala(p);
-    var chips=h("div",{class:"chips"},agProjP.length?agProjP.map(function(id){
-      var a=agente(id);
-      var ativo=ts.some(function(t){return t.agente===id&&t.status==="executando";});
-      var hib=agenteHibernando(p,a);
-      return h("span",{class:"pill"+(hib?" sleeping":(ativo?" warn":"")),texto:(hib?"💤 ":(ativo?"● ":""))+nomeAutor(id)+(a&&a.modelo?" · "+a.modelo:"")});
-    }):[h("span",{class:"muted",texto:"Nenhum modelo de projeto designado"})]);
+    var chips=h("div",{class:"chips"},[
+      h("span",{class:"pill accent",texto:llmProj?("⚙ "+(llmProj.rotulo||llmProj.modelo||llmProj.chave)):"⚙ Núcleo .lua (auto LLM)"}),
+      (p.llm_trocas&&p.llm_trocas.length)?h("span",{class:"pill",texto:p.llm_trocas.length+" troca(s) LLM"}):null,
+      nc.aguardando_confirmacao?h("span",{class:"pill warn",texto:"Confirmação pendente"}):null
+    ]);
 
     g.append(h("div",{class:"card p-card"},[
       h("div",{class:"p-card-head"},[
         h("span",{class:"p-icon",texto:"▦"}),
         h("div",{class:"est-min-w-0 est-flex-1"},[
           h("h3",{texto:p.nome}),
-          h("p",{class:"muted",texto:p.descricao||"Sem descrição"})
+          h("p",{class:"muted",texto:p.objetivo_inicial?("Diretriz: "+p.objetivo_inicial):(p.descricao||"Sem descrição")})
         ]),
         exec?h("span",{class:"pill warn",texto:"● "+exec+" em execução"}):h("span",{class:"pill",texto:ts.length+" tarefa(s)"})
       ]),
       h("div",{class:"row"},[
         p.compartilhado
-          ?h("span",{class:"pill accent",texto:(ehMeu?"Compartilhado por você":"Compartilhado com você")+" · "+pessoas+" pessoas (até "+lim+"/pessoa)"})
-          :h("span",{class:"pill",texto:"Pessoal · até 10 agentes"})
+          ?h("span",{class:"pill accent",texto:(ehMeu?"Compartilhado por você":"Compartilhado com você")+" · "+pessoas+" pessoas"})
+          :h("span",{class:"pill",texto:"Pessoal · Núcleo .lua dedicado"})
       ]),
       chips,
       h("div",{class:"muted mono corta",title:p.pasta||"",texto:p.pasta||"Sem pasta definida"}),
@@ -2525,6 +2599,7 @@ function telaProjetos(){
       ]),
       h("div",{class:"p-card-foot"},[
         h("div",{class:"row"},[
+          h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo",onclick:function(){abrirModalKernelLua(p.id);}}),
           h("button",{type:"button",class:"secondary-button",texto:"Configurar",onclick:function(){abrirModalProjeto(p);}}),
           h("button",{type:"button",class:"quiet-button",texto:"Compartilhar",onclick:function(){abrirModalCompartilhar(p);}}),
           h("button",{type:"button",class:"quiet-button btn-parar",title:"Excluir projeto",texto:"Excluir",onclick:function(){
@@ -2681,7 +2756,12 @@ function abrirModalContextoProjeto(p){
   });
 }
 
-function msgsCanal(p){return E.mensagens.filter(function(m){return m.projeto===p.id&&m.canal===canal;});}
+function msgsCanal(p){
+  if(!ehChat(p)&&(canal==="nucleo"||canal==="geral")){
+    return E.mensagens.filter(function(m){return m.projeto===p.id&&(m.canal==="nucleo"||m.canal==="geral");});
+  }
+  return E.mensagens.filter(function(m){return m.projeto===p.id&&m.canal===canal;});
+}
 
 function papelDe(a){return a&&(E.papeis||[]).find(function(x){return x.id===a.funcao;})||null;}
 function nomeCurto(pp){return pp.nome.replace(/\s*\(.*\)$/,"");}
@@ -2707,15 +2787,12 @@ function abrirModalTarefa(p,t){
     var box=erroBox();
     var tit=h("input",{required:true,value:t.titulo});
     var desc=h("textarea",{class:"est-min-h-110px"});desc.value=t.descricao||"";
-    var ag=h("select",{},[h("option",{value:"",texto:"— sem modelo (fila) —"})].concat(
-      p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).map(function(id){return h("option",{value:id,selected:t.agente===id,texto:nomeAutor(id)});})
-    ));
     card.append(h("form",{class:"est-grid est-gap-11px",onsubmit:function(ev){
       ev.preventDefault();
-      api({tipo:"salvar_tarefa",tarefa:{id:t.id,projeto:p.id,titulo:tit.value,descricao:desc.value,agente:ag.value||null}})
+      api({tipo:"salvar_tarefa",tarefa:{id:t.id,projeto:p.id,titulo:tit.value,descricao:desc.value,agente:null}})
         .then(fecharModal).catch(falha(box));
     }},[
-      campo("Título",tit),campo("Descrição",desc),campo("Modelo responsável",ag),box,
+      campo("Título",tit),campo("Descrição / critério de pronto",desc),box,
       h("div",{class:"row est-justify-flex-end"},[
         h("button",{type:"button",class:"secondary-button",texto:"Cancelar",onclick:tentarFecharModal}),
         h("button",{type:"submit",class:"primary-button",texto:"Salvar tarefa"})
@@ -2764,21 +2841,15 @@ function abrirModalDebate(p){
 
 function renderCartaoTarefa(p,t,box){
   var st=t.status||"a_fazer";
-  var rot={a_fazer:"na fila",executando:"● executando",concluida:"✓ concluída",erro:"✕ erro"}[st]||st;
+  var rot={a_fazer:"na fila",aguardando_confirmacao:"aguardando confirmação",executando:"● executando",concluida:"✓ concluída",erro:"✕ erro"}[st]||st;
   var pillCls={a_fazer:"",executando:"warn",concluida:"ok",erro:"err"}[st]||"";
-  var ag=t.agente?agente(t.agente):null;
-  var hib=agenteHibernando(p,ag);
+  var nc=p.nucleo||{};
+  var llmNome=(nc.llm_ativa&&(nc.llm_ativa.rotulo||nc.llm_ativa.modelo))||"auto";
 
-  var sel=h("select",{title:"Atribuir ou redistribuir modelo",onchange:function(){
-    api({tipo:"atribuir",tarefa:t.id,agente:sel.value||null}).catch(falha(box));
-  }},[h("option",{value:"",selected:!t.agente,texto:"— sem modelo —"})].concat(
-    p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).map(function(id){return h("option",{value:id,selected:t.agente===id,texto:nomeAutor(id)});})
-  ));
-
-  var liveMsg=t.progresso||(st==="executando"?"Executando agora…":"");
-  var card=h("div",{class:"task-card task-st-"+st,draggable:"true"},[
+  var liveMsg=t.progresso||(st==="executando"?"Núcleo .lua executando agora…":"");
+  var card=h("div",{class:"task-card task-st-"+st},[
     h("div",{class:"row est-items-flex-start"},[
-      h("span",{class:"grip",texto:"⠿"}),
+      h("span",{class:"grip",texto:"⚙"}),
       h("span",{class:"task-title",texto:t.titulo}),
       h("span",{class:"pill "+pillCls,texto:rot})
     ]),
@@ -2792,16 +2863,14 @@ function renderCartaoTarefa(p,t,box){
       h("pre",{class:"task-res-pre",texto:t.resultado})
     ]):null,
     h("div",{class:"row est-mt-7px"},[
-      ag?avatar(ag,true):null,
-      h("span",{class:"muted",texto:ag?(ag.nome+(ag.modelo?" · "+ag.modelo:"")+(hib?" · 💤 zzz":"")):"Arraste um agente para cá"})
+      h("span",{class:"muted",texto:"Núcleo .lua · "+llmNome})
     ]),
     h("div",{class:"task-foot"},[
-      sel,
       st==="executando"
         ?h("button",{type:"button",class:"secondary-button btn-parar est-p-5px-10px est-text-11px",title:"Interrompe a execução e devolve a tarefa para a fila",texto:"■ Parar",onclick:function(){
             api({tipo:"parar",projeto:p.id,agente:t.agente||null}).catch(falha(box));
           }})
-        :h("button",{type:"button",class:"primary-button est-p-5px-10px est-text-11px",disabled:!t.agente||hib,title:hib?"Agente hibernando (dono offline)":"Executar tarefa",texto:"▶ Executar",onclick:function(){
+        :h("button",{type:"button",class:"primary-button est-p-5px-10px est-text-11px",title:"Executar tarefa diretamente pelo Núcleo .lua deste projeto",texto:"▶ Executar com Núcleo",onclick:function(){
             api({tipo:"executar",tarefa:t.id}).catch(falha(box));
           }}),
       st!=="executando"?h("button",{type:"button",class:"quiet-button",title:"Editar tarefa",texto:"✎",onclick:function(){abrirModalTarefa(p,t);}}):null,
@@ -2820,12 +2889,6 @@ function renderCartaoTarefa(p,t,box){
       }})
     ])
   ]);
-
-  card.addEventListener("dragstart",function(){arrastando={tarefa:t.id};});
-  soltavel(card,function(d){
-    if(d.agente!==undefined)api({tipo:"atribuir",tarefa:t.id,agente:d.agente}).catch(falha(box));
-    else if(d.tarefa&&d.tarefa!==t.id)api({tipo:"atribuir",tarefa:d.tarefa,agente:t.agente||null}).catch(falha(box));
-  });
   return card;
 }
 
@@ -2969,8 +3032,8 @@ function painelTerminal(p){
 
 /* ---------------------------------------------------------------- chat 2D estilo Buzz Agents */
 function linhaChat(m,p,box){
-  var ehVoce=m.autor==="voce",a=ehVoce?null:agente(m.autor);
-  var corpo=m.estado==="pensando"?(m.texto||"Analisando pedido e organizando tarefas…"):m.texto;
+  var ehVoce=m.autor==="voce",ehNucleo=m.autor==="nucleo",a=(ehVoce||ehNucleo)?null:agente(m.autor);
+  var corpo=m.estado==="pensando"?(m.texto||(ehNucleo?"Núcleo .lua analisando o projeto e executando melhorias…":"Analisando pedido…")):m.texto;
   var txt=h("div",{class:"l-txt buzz-body"});
   if(m.html&&m.texto){
     txt.innerHTML=m.html;
@@ -2978,23 +3041,25 @@ function linhaChat(m,p,box){
     txt.className="l-txt buzz-body l-raw";
     txt.textContent=corpo||"";
   }
-  // Destaca linhas de delegação `@Agente: tarefa` como chips visuais estilo Buzz Agents!
   var delegChips=[];
-  if(!ehVoce&&m.texto){
+  if(!ehVoce&&!ehNucleo&&m.texto){
     String(m.texto).split("\n").forEach(function(ln){
       var mDel=ln.trim().replace(/^[-*•]\s*/,"").match(/^@([^:]{1,40}):\s*(.+)$/);
       if(mDel)delegChips.push(h("span",{class:"buzz-deleg-chip",texto:"→ Tarefa @"+mDel[1].trim()+": "+mDel[2].trim().slice(0,72)}));
     });
   }
+  var llmNucleo=ehNucleo&&p&&p.nucleo&&p.nucleo.llm_ativa?p.nucleo.llm_ativa:null;
   return h("article",{class:"buzz-msg "+(ehVoce?"buzz-voce ":"buzz-ag ")+"l-"+m.estado},[
     h("div",{class:"buzz-msg-av"},[avatar(ehVoce?"voce":m.autor,true)]),
     h("div",{class:"buzz-msg-main"},[
       h("div",{class:"buzz-msg-head"},[
-        h("strong",{class:"l-quem "+(ehVoce?"":avClasse(a&&a.fornecedor)),texto:ehVoce?(perfilNostr().apelido||"Você"):nomeAutor(m.autor)}),
+        h("strong",{class:"l-quem "+(ehVoce||ehNucleo?"":avClasse(a&&a.fornecedor)),texto:ehVoce?(perfilNostr().apelido||"Você"):nomeAutor(m.autor)}),
+        ehNucleo?h("span",{class:"buzz-pill role",texto:".lua autônomo"}):null,
+        llmNucleo?h("span",{class:"buzz-pill",texto:llmNucleo.modelo||llmNucleo.rotulo}):null,
         a&&rotuloPapel(a)?h("span",{class:"buzz-pill role",texto:rotuloPapel(a)}):null,
         a&&a.modelo?h("span",{class:"buzz-pill",texto:a.modelo}):null,
         h("span",{class:"l-hora",texto:horaBR(m.em)}),
-        m.estado==="pensando"?h("span",{class:"l-spin",texto:"⠋ coordenando…"}):null,
+        m.estado==="pensando"?h("span",{class:"l-spin",texto:ehNucleo?"⠋ agindo no projeto…":"⠋ respondendo…"}):null,
         m.estado==="erro"?h("span",{class:"l-erro",texto:"✕ erro"}):null,
         !ehVoce&&m.estado==="ok"&&m.texto&&p?h("div",{class:"buzz-msg-acts"},[
           h("button",{type:"button",class:"quiet-button est-p-1px-6px est-text-10px",texto:"Copiar",onclick:function(ev){
@@ -3002,9 +3067,9 @@ function linhaChat(m,p,box){
             if(navigator.clipboard)navigator.clipboard.writeText(m.texto);
             b.textContent="Copiado";setTimeout(function(){b.textContent="Copiar";},1200);
           }}),
-          h("button",{type:"button",class:"quiet-button est-p-1px-6px est-text-10px",texto:"Verificar",onclick:function(){
+          ehChat(p)?h("button",{type:"button",class:"quiet-button est-p-1px-6px est-text-10px",texto:"Verificar",onclick:function(){
             api({tipo:"verificar_ideias",projeto:p.id,canal:canal,mensagem_id:m.id}).catch(falha(box));
-          }})
+          }}):null
         ]):null
       ]),
       txt,
@@ -3021,17 +3086,38 @@ function telaProjeto(){
     return;
   }
   registrarPresencaLocal(p);
-  var projAgIds=p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
-  if(canal!=="geral"&&projAgIds.indexOf(canal)<0)canal="geral";
+  canal="nucleo";
   if(aba==="chat")VISTO[p.id+"/"+canal]=Date.now()/1000;
 
   var box=erroBox();
   var ts=E.tarefas.filter(function(t){return t.projeto===p.id;});
   var execCount=ts.filter(function(t){return t.status==="executando";}).length;
-  var temPensador=projAgIds.some(function(id){var a=agente(id);return a&&a.funcao==="pensador";});
+  var nc=p.nucleo||{};
+  var llmProj=nc.llm_ativa;
+  var llmRotulo=llmProj?(llmProj.rotulo||llmProj.modelo||llmProj.chave):"seleção automática";
+  var pensandoNucleo=E.mensagens.some(function(m){return m.projeto===p.id&&m.autor==="nucleo"&&m.estado==="pensando";});
   garantirTerminais(p);
 
-  // Top bar (2D limpo — sem abas 3D!)
+  function dispararCicloProjeto(){
+    requisicao("estacao/api/kernel/executar",{
+      method:"POST",
+      credentials:"same-origin",
+      headers:{
+        "Content-Type":"application/json",
+        "X-Estacao-UI":"1",
+        "X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")
+      },
+      body:JSON.stringify({calibrar:false,forcar_otimizacao:true,projeto_id:p.id})
+    }).then(function(r){
+      if(!r.ok)return r.text().then(function(t){throw new Error((t&&t.trim())?t:("HTTP "+r.status));});
+      return r.json();
+    }).then(function(res){
+      mostrarToast(res.resumo||"Ciclo autônomo do projeto concluído");
+      return carregar();
+    }).catch(falha(box));
+  }
+
+  // Top bar (2D limpo — Núcleo .lua dedicado por projeto)
   raiz.append(
     h("div",{class:"proj-top"},[
       h("button",{type:"button",class:"secondary-button",texto:"← Projetos",onclick:function(){irPara("projetos");}}),
@@ -3041,30 +3127,32 @@ function telaProjeto(){
           p.descricao?h("span",{class:"muted",texto:p.descricao}):null,
           p.pasta?h("span",{class:"pill mono corta",title:p.pasta,texto:p.pasta}):null,
           p.memoria?h("a",{class:"pill accent",href:linkWikiProjeto(p.memoria),texto:"◈ "+p.memoria}):null,
-          p.compartilhado?h("span",{class:"pill accent",texto:"Compartilhado · "+contarPessoasSala(p)+" pessoas"}):h("span",{class:"pill",texto:"Pessoal · até 10 agentes"}),
+          h("span",{class:"pill accent",texto:"⚙ Núcleo .lua · "+llmRotulo}),
+          (p.llm_trocas&&p.llm_trocas.length)?h("span",{class:"pill",texto:p.llm_trocas.length+" troca(s) LLM"}):null,
           execCount?h("span",{class:"pill warn",texto:"● "+execCount+" tarefa(s) rodando"}):null
         ])
       ]),
       h("button",{type:"button",class:"secondary-button",texto:"Compartilhar",onclick:function(){abrirModalCompartilhar(p);}}),
+      h("button",{type:"button",class:"secondary-button",texto:"⚙ Núcleo .lua",onclick:function(){abrirModalKernelLua(p.id);}}),
       h("button",{type:"button",class:"secondary-button",texto:"◈ Contextos & Memória",onclick:function(){abrirModalContextoProjeto(p);}}),
       h("button",{type:"button",class:"secondary-button",texto:"⚙ Configurar",onclick:function(){abrirModalProjeto(p);}})
     ]),
     box
   );
 
-  // ESQUERDA: canais & equipe do projeto (Buzz Agents + Herdr)
-  var colEsq=h("section",{class:"pane","aria-label":"Equipe e Terminal"});
+  // ESQUERDA: Núcleo .lua do Projeto & Multi-Terminal (sem agentes!)
+  var colEsq=h("section",{class:"pane","aria-label":"Núcleo .lua e Terminal"});
   colEsq.append(h("div",{class:"pane-head"},[
     h("h2",{texto:"Workspace 2D"}),
-    h("span",{class:"pill",texto:projAgIds.length+" agente(s)"})
+    h("span",{class:"pill "+(nc.ativo!==false?"ok":""),texto:nc.ativo!==false?"Núcleo .lua":"Pausado"})
   ]));
   var listaCanais=h("div",{class:"pane-body"});
   listaCanais.append(
-    h("button",{type:"button",class:"chan","aria-selected":String(aba==="chat"&&canal==="geral"),onclick:function(){canal="geral";aba="chat";rolarFim=true;desenhar();}},[
-      h("span",{class:"av av-outro sm est-background-general-channel",texto:"#"}),
+    h("button",{type:"button",class:"chan","aria-selected":String(aba==="chat"),onclick:function(){canal="nucleo";aba="chat";rolarFim=true;desenhar();}},[
+      h("span",{class:"av av-outro sm est-background-general-channel",texto:"⚙"}),
       h("div",{class:"chan-meta"},[
-        h("strong",{texto:"Chat · Pensador"}),
-        h("small",{texto:temPensador?"Só o Pensador fala e delega":"chat geral do projeto"})
+        h("strong",{texto:"Núcleo .lua · Autônomo"}),
+        h("small",{texto:pensandoNucleo?"agindo no projeto…":(llmProj?(llmProj.modelo||llmProj.rotulo):"seleciona LLM automaticamente")})
       ])
     ]),
     h("button",{type:"button",class:"chan","aria-selected":String(aba==="terminal"),onclick:function(){aba="terminal";desenhar();}},[
@@ -3073,36 +3161,17 @@ function telaProjeto(){
         h("strong",{texto:"Multi-Terminal"}),
         h("small",{texto:TERMS.tabs.some(function(t){return t.ocupado;})?"executando…":(TERMS.tabs.length+" aba(s) ativa(s)")})
       ])
+    ]),
+    h("div",{class:"card est-p-12px est-grid est-gap-6px est-mt-8px"},[
+      h("strong",{class:"est-text-12px",texto:"1ª mensagem (diretriz contínua)"}),
+      h("p",{class:"muted est-m-0 est-text-11px",texto:p.objetivo_inicial||"Envie a 1ª mensagem no chat ao lado; o Núcleo .lua seguirá esse rumo continuamente, evoluirá o projeto sozinho e confirmará decisões importantes com você."}),
+      nc.aguardando_confirmacao?h("span",{class:"pill warn",texto:"Confirmação pendente"}):null,
+      h("div",{class:"row est-gap-6px"},[
+        h("button",{type:"button",class:"secondary-button est-flex-1 est-text-11px",texto:"▶ Auditar & otimizar",onclick:dispararCicloProjeto}),
+        h("button",{type:"button",class:"quiet-button est-text-11px",texto:"Config (.lua)",onclick:function(){abrirModalKernelLua(p.id);}})
+      ])
     ])
   );
-  if(!projAgIds.length){
-    listaCanais.append(h("div",{class:"card est-p-12px est-text-align-center"},[
-      h("p",{class:"muted est-mb-8px",texto:"Nenhum modelo de projeto designado."}),
-      h("button",{type:"button",class:"primary-button est-w-100pct",texto:"+ Designar modelos",onclick:function(){abrirModalProjeto(p);}})
-    ]));
-  }else{
-    listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:"Equipe (arraste um agente para uma tarefa)"}));
-    projAgIds.forEach(function(id){
-      var a=agente(id);if(!a)return;
-      var st=statusModeloNoProjeto(p,id),pp=papelDe(a);
-      var btn=h("button",{
-        type:"button",
-        class:"chan"+(st.hibernando?" sleeping":""),
-        draggable:"true",
-        "aria-selected":String(aba==="chat"&&canal===id),
-        title:(pp?nomeCurto(pp)+": "+pp.legenda+"\n":"")+"Arraste para uma tarefa ou clique para inspecionar",
-        onclick:function(){canal=id;aba="chat";rolarFim=true;desenhar();}
-      },[
-        h("span",{class:"dot "+st.cls,title:st.texto}),
-        h("div",{class:"chan-meta"},[
-          h("strong",{texto:(st.hibernando?"💤 ":"")+a.nome}),
-          h("small",{texto:(rotuloPapel(a)?rotuloPapel(a)+" · ":"")+st.rot})
-        ])
-      ]);
-      btn.addEventListener("dragstart",function(){arrastando={agente:id};});
-      listaCanais.append(btn);
-    });
-  }
   colEsq.append(listaCanais);
   colEsq.append(h("div",{class:"pane-foot"},[
     h("div",{class:"row est-justify-space-between"},[
@@ -3116,8 +3185,8 @@ function telaProjeto(){
     ])
   ]));
 
-  // CENTRO: Chat 2D estilo Buzz Agents ou Multi-Terminal estilo Herdr
-  var colCentro=h("section",{class:"pane pane-cli","aria-label":aba==="terminal"?"Multi-Terminal":"Chat do Projeto"});
+  // CENTRO: Chat 2D com o Núcleo .lua do Projeto ou Multi-Terminal
+  var colCentro=h("section",{class:"pane pane-cli","aria-label":aba==="terminal"?"Multi-Terminal":"Chat com o Núcleo .lua"});
   if(aba==="terminal"){
     colCentro.append(h("div",{class:"pane-head"},[
       h("h2",{texto:"multi-terminal"}),
@@ -3125,57 +3194,65 @@ function telaProjeto(){
     ]));
     painelTerminal(p).forEach(function(el){colCentro.append(el);});
   }else{
-    var agCanal=canal==="geral"?null:agente(canal),ppCanal=papelDe(agCanal);
+    var msgs=msgsCanal(p);
     colCentro.append(h("div",{class:"pane-head"},[
       h("div",{class:"chat-head-info"},[
         h("div",{},[
-          h("strong",{texto:agCanal?("chat direto · "+agCanal.nome):"# chat do projeto (Pensador)"}),
-          h("span",{texto:agCanal
-            ?((agCanal.modelo||agCanal.fornecedor)+(ppCanal?" · "+nomeCurto(ppCanal):""))
-            :(temPensador?"Apenas o Pensador fala aqui e cria/delega tarefas automaticamente na lista TAREFAS ao lado.":"Converse com os agentes do projeto.")})
+          h("strong",{texto:"# Núcleo .lua · "+p.nome}),
+          h("span",{texto:"LLM dedicada: "+llmRotulo+" · auto-evolução contínua baseada na 1ª mensagem"})
         ])
       ]),
       h("div",{class:"row"},[
-        msgsCanal(p).length&&projAgIds.length>=1?h("button",{type:"button",class:"quiet-button",title:"Outra IA verifica criticamente as ideias e respostas",texto:"Verificar",onclick:function(){
-          api({tipo:"verificar_ideias",projeto:p.id,canal:canal,mensagem_id:null}).catch(falha(box));
-        }}):null,
-        msgsCanal(p).length?h("button",{type:"button",class:"quiet-button",title:"Baixar conversa em PDF",texto:"PDF",onclick:function(){exportarConversaPDF(p,canal);}}):null,
-        msgsCanal(p).length?h("button",{type:"button",class:"quiet-button",title:"Apaga as mensagens deste canal",texto:"Limpar",onclick:function(){
+        h("button",{type:"button",class:"secondary-button",title:"Executar varredura e otimização autônoma neste projeto agora",texto:"▶ Ciclo .lua",onclick:dispararCicloProjeto}),
+        msgs.length?h("button",{type:"button",class:"quiet-button",title:"Baixar conversa em PDF",texto:"PDF",onclick:function(){exportarConversaPDF(p,canal);}}):null,
+        msgs.length?h("button",{type:"button",class:"quiet-button",title:"Apaga as mensagens deste projeto",texto:"Limpar",onclick:function(){
           confirmarAcao({
             titulo:"Limpar mensagens",
-            mensagem:"Apagar todas as mensagens "+(agCanal?"do chat com "+agCanal.nome:"do chat do projeto")+"? Não dá para desfazer.",
+            mensagem:"Apagar todas as mensagens deste projeto com o Núcleo .lua? A diretriz inicial continua salva se desejar.",
             textoConfirmar:"Limpar",
             perigo:true
           }).then(function(sim){
-            if(sim)api({tipo:"limpar_chat",projeto:p.id,canal:canal}).then(function(){mostrarToast("Mensagens limpas");}).catch(falha(box));
+            if(sim){
+              Promise.all([
+                api({tipo:"limpar_chat",projeto:p.id,canal:"nucleo"}),
+                api({tipo:"limpar_chat",projeto:p.id,canal:"geral"})
+              ]).then(function(){mostrarToast("Mensagens limpas");}).catch(falha(box));
+            }
           });
         }}):null,
-        projAgIds.some(function(id){return statusModeloNoProjeto(p,id).ocupado;})?h("button",{type:"button",class:"quiet-button btn-parar",title:"Para tudo o que os agentes deste projeto estão fazendo",texto:"■ Parar tudo",onclick:function(){
+        pensandoNucleo?h("button",{type:"button",class:"quiet-button btn-parar",title:"Interrompe a resposta atual do Núcleo",texto:"■ Parar",onclick:function(){
           api({tipo:"parar",projeto:p.id,agente:null}).catch(falha(box));
         }}):null
       ])
     ]));
 
+    if(nc.aguardando_confirmacao){
+      colCentro.append(h("div",{class:"card est-p-10px est-m-8px-12px-0 est-grid est-gap-6px"},[
+        h("div",{class:"row est-justify-space-between est-items-center"},[
+          h("strong",{class:"est-text-12px",texto:"Confirmação sugerida pelo Núcleo .lua"}),
+          h("button",{type:"button",class:"primary-button est-p-4px-10px est-text-11px",texto:"✓ Confirmar e prosseguir",onclick:function(){
+            api({tipo:"enviar",projeto:p.id,canal:"nucleo",texto:"Sim, pode aplicar as melhorias propostas."}).catch(falha(box));
+          }})
+        ]),
+        h("p",{class:"muted est-m-0 est-text-11px",texto:nc.aguardando_confirmacao})
+      ]));
+    }
+
     var entrada=h("textarea",{
       id:"chat-entrada",
-      "aria-label":"Mensagem",
-      placeholder:canal==="geral"
-        ?(temPensador?"Descreva o que deseja construir ou ajustar — o Pensador responde aqui e delega tarefas aos demais em TAREFAS…":"Descreva sua solicitação para o projeto…")
-        :"Conversar diretamente com "+nomeAutor(canal)+"…"
+      "aria-label":"Mensagem para o Núcleo .lua",
+      placeholder:p.objetivo_inicial
+        ?"Converse com o Núcleo .lua deste projeto (peça ajustes, confirme decisões ou pergunte o que ele descobriu)…"
+        :"Escreva a 1ª mensagem definindo o rumo deste projeto — o Núcleo .lua seguirá essa diretriz e agirá sozinho…"
     });
     if(abertoChat&&abertoChat.canal===canal)entrada.value=abertoChat.texto;
     entrada.addEventListener("input",function(){abertoChat={canal:canal,texto:entrada.value};});
 
     var feed=h("div",{class:"chat-feed buzz-feed","data-rolagem":"chat-"+p.id+"-"+canal,role:"log","aria-live":"polite"});
-    var msgs=msgsCanal(p);
     if(!msgs.length){
       feed.append(h("div",{class:"chat-welcome buzz-welcome"},[
-        h("strong",{texto:canal==="geral"?"Coordenação central · Pensador":"Canal direto · "+nomeAutor(canal)}),
-        h("p",{texto:canal==="geral"
-          ?(temPensador
-            ?"Escreva o objetivo aqui. Apenas o Pensador responde neste chat: ele quebra o pedido, cria tarefas automaticamente na barra lateral TAREFAS para os demais agentes e acompanha o que cada um está executando."
-            :"Adicione um agente com o papel Pensador para coordenar automaticamente as tarefas deste projeto.")
-          :"Conversa direta com "+nomeAutor(canal)+", mantendo o contexto e memória do projeto."})
+        h("strong",{texto:"Núcleo .lua dedicado · "+p.nome}),
+        h("p",{texto:"Sem agentes manuais: este projeto é gerenciado por seu próprio kernel .lua e LLM exclusiva. Envie a 1ª mensagem dizendo o que deseja; o Núcleo acompanha o uso e arquivos do projeto, resolve melhorias e repetições por conta própria e confirma com você quando necessário."})
       ]));
     }else{
       msgs.forEach(function(m){feed.append(linhaChat(m,p,box));});
@@ -3187,7 +3264,7 @@ function telaProjeto(){
       var t=entrada.value;
       if(!t.trim()||enviando)return;
       enviando=true;abertoChat="";entrada.value="";rolarFim=true;
-      api({tipo:"enviar",projeto:p.id,canal:canal,texto:t}).catch(function(e){
+      api({tipo:"enviar",projeto:p.id,canal:"nucleo",texto:t}).catch(function(e){
         if(!abertoChat||!abertoChat.texto)abertoChat={canal:canal,texto:t};
         box.textContent=e.message;
         desenhar();
@@ -3203,29 +3280,29 @@ function telaProjeto(){
         enviarForm.requestSubmit();
       }
     });
-    var atalhosProj=canal==="geral"?[
-      {rot:"Planejar arquitetura",txt:"Analise o estado atual do projeto e monte um plano técnico claro com tarefas para a equipe."},
-      {rot:"Quebrar em tarefas",txt:"Divida o próximo objetivo em tarefas objetivas e delegue cada uma para o especialista certo na lista TAREFAS."},
-      {rot:"Revisar e testar",txt:"Organize uma rodada de revisão de qualidade, segurança e testes automatizados com a equipe."},
-      {rot:"Atualizar docs",txt:"Peça para revisar e atualizar a documentação e o guia do projeto com as mudanças mais recentes."}
-    ]:[];
+    var atalhosProj=[
+      {rot:"Definir rumo inicial",txt:"Analise toda a pasta e histórico deste projeto e comece resolvendo as pendências e melhorias prioritárias."},
+      {rot:"Otimizar repetições",txt:"Verifique repetições ou gargalos no projeto, aplique as refatorações seguras e me entregue o relatório."},
+      {rot:"O que você percebeu?",txt:"Resuma o que você identificou de problemas, repetições ou oportunidades de melhoria neste projeto até agora."},
+      {rot:"Sim, pode aplicar",txt:"Confirmado, pode prosseguir e aplicar as mudanças propostas no projeto."}
+    ];
     colCentro.append(h("div",{class:"composer-bar"},[
-      atalhosProj.length?h("div",{class:"proj-quick-chips"},atalhosProj.map(function(at){
+      h("div",{class:"proj-quick-chips"},atalhosProj.map(function(at){
         return h("button",{type:"button",class:"proj-quick-chip",texto:at.rot,onclick:function(){
           entrada.value=at.txt;
           abertoChat={canal:canal,texto:at.txt};
           entrada.focus();
         }});
-      })):null,
+      })),
       enviarForm,
       h("div",{class:"composer-hint"},[
         h("span",{texto:"Enter envia · Shift+Enter quebra linha"}),
-        h("span",{texto:temPensador?"Coordenado pelo Pensador → TAREFAS":(p.memoria?"Memória: "+p.memoria:"Sem memória ligada")})
+        h("span",{texto:"Núcleo .lua ("+llmRotulo+")"+(p.memoria?" · Memória: "+p.memoria:"")})
       ])
     ]));
   }
 
-  // DIREITA: lista TAREFAS com progresso ao vivo (sem o bloco redundante "O QUE CADA AGENTE ESTÁ FAZENDO"!)
+  // DIREITA: lista TAREFAS executáveis diretamente pelo Núcleo .lua do projeto
   var colDir=h("section",{class:"pane","aria-label":"Tarefas do projeto"});
   colDir.append(h("div",{class:"pane-head"},[
     h("div",{class:"row est-gap-6px"},[
@@ -3236,15 +3313,14 @@ function telaProjeto(){
   ]));
   var dirBody=h("div",{class:"pane-body"});
 
-  // Barra de progresso dinâmica do projeto + execução rápida da fila
   var concluidasCount=ts.filter(function(t){return t.status==="concluida";}).length;
-  var filaPronta=ts.find(function(t){return t.status==="a_fazer"&&t.agente&&!agenteHibernando(p,agente(t.agente));});
+  var filaPronta=ts.find(function(t){return t.status==="a_fazer";});
   var pctDone=ts.length?Math.round((concluidasCount/ts.length)*100):0;
   if(ts.length){
     dirBody.append(h("div",{class:"proj-progress-box"},[
       h("div",{class:"proj-progress-top"},[
         h("span",{class:"proj-progress-label",texto:concluidasCount+"/"+ts.length+" concluídas ("+pctDone+"%)"}),
-        filaPronta&&!execCount?h("button",{type:"button",class:"proj-run-next",title:"Executar próxima tarefa pronta da fila: "+filaPronta.titulo,texto:"▶ Rodar próxima",onclick:function(){
+        filaPronta&&!execCount?h("button",{type:"button",class:"proj-run-next",title:"Executar próxima tarefa com o Núcleo .lua: "+filaPronta.titulo,texto:"▶ Rodar próxima",onclick:function(){
           api({tipo:"executar",tarefa:filaPronta.id}).catch(falha(box));
         }}):(execCount?h("span",{class:"proj-pulse-badge",texto:"● "+execCount+" rodando"}):null)
       ]),
@@ -3258,22 +3334,17 @@ function telaProjeto(){
     var tTit=h("input",{id:"nova-tarefa-titulo",required:true,placeholder:"Título da tarefa",value:rascunhoTarefa.tit});
     var tDesc=h("textarea",{id:"nova-tarefa-desc",class:"est-min-h-58px",placeholder:"Detalhes, arquivos, critérios de pronto…"});
     tDesc.value=rascunhoTarefa.desc;
-    var tAg=h("select",{id:"nova-tarefa-agente"},[h("option",{value:"",texto:"— sem modelo (fila) —"})].concat(
-      projAgIds.map(function(id){return h("option",{value:id,selected:rascunhoTarefa.ag===id,texto:nomeAutor(id)});})
-    ));
     tTit.addEventListener("input",function(){rascunhoTarefa.tit=tTit.value;});
     tDesc.addEventListener("input",function(){rascunhoTarefa.desc=tDesc.value;});
-    tAg.addEventListener("change",function(){rascunhoTarefa.ag=tAg.value;});
     dirBody.append(h("form",{class:"card est-p-11px est-grid est-gap-8px",onsubmit:function(ev){
       ev.preventDefault();
-      api({tipo:"salvar_tarefa",tarefa:{id:"",projeto:p.id,titulo:tTit.value,descricao:tDesc.value,agente:tAg.value||null}})
+      api({tipo:"salvar_tarefa",tarefa:{id:"",projeto:p.id,titulo:tTit.value,descricao:tDesc.value,agente:null}})
         .then(function(){novaTarefaAberta=false;rascunhoTarefa={tit:"",desc:"",ag:""};desenhar();})
         .catch(falha(box));
     }},[
-      h("strong",{class:"est-text-12px",texto:"Nova tarefa"}),
+      h("strong",{class:"est-text-12px",texto:"Nova tarefa (Núcleo .lua)"}),
       tTit,
       tDesc,
-      campo("Designar para",tAg),
       h("div",{class:"row est-justify-flex-end"},[
         h("button",{type:"button",class:"secondary-button est-p-6px-12px",texto:"Descartar",onclick:function(){
           if(rascunhoTarefa.tit||rascunhoTarefa.desc){
@@ -3298,9 +3369,9 @@ function telaProjeto(){
   var filtros=[
     {id:"todas",rot:"Todas ("+ts.length+")"},
     {id:"ativas",rot:"Executando / Ativas"},
-    {id:"concluidas",rot:"Concluídas"},
-    {id:"fila",rot:"Sem modelo"}
+    {id:"concluidas",rot:"Concluídas"}
   ];
+  if(filtroTarefas==="fila")filtroTarefas="todas";
   dirBody.append(
     h("div",{class:"mini-tabs"},filtros.map(function(f){
       return h("button",{type:"button","aria-pressed":String(filtroTarefas===f.id),texto:f.rot,onclick:function(){filtroTarefas=f.id;desenhar();}});
@@ -3308,9 +3379,8 @@ function telaProjeto(){
   );
 
   var filtradas=ts.filter(function(t){
-    if(filtroTarefas==="ativas")return t.status==="a_fazer"||t.status==="executando"||t.status==="erro";
+    if(filtroTarefas==="ativas")return t.status!=="concluida";
     if(filtroTarefas==="concluidas")return t.status==="concluida";
-    if(filtroTarefas==="fila")return !t.agente;
     return true;
   }).slice().sort(function(a,b){
     var ord={executando:0,a_fazer:1,erro:2,concluida:3};
@@ -3319,7 +3389,7 @@ function telaProjeto(){
     return (b.atualizado||0)-(a.atualizado||0);
   });
   if(!filtradas.length){
-    dirBody.append(h("p",{class:"muted est-p-8px-2px",texto:ts.length?"Nenhuma tarefa neste filtro.":"Nenhuma tarefa ainda. Peça algo ao Pensador no chat ou clique em \"+ Nova tarefa\"."}));
+    dirBody.append(h("p",{class:"muted est-p-8px-2px",texto:ts.length?"Nenhuma tarefa neste filtro.":"Nenhuma tarefa ainda. Converse com o Núcleo .lua ou clique em \"+ Nova tarefa\"."}));
   }else{
     filtradas.forEach(function(t){dirBody.append(renderCartaoTarefa(p,t,box));});
   }
@@ -3327,15 +3397,13 @@ function telaProjeto(){
   colDir.append(dirBody);
   raiz.append(h("div",{class:"cockpit cli"},[colEsq,colCentro,colDir]));
 
-  var trabalhando=projAgIds.filter(function(id){return statusModeloNoProjeto(p,id).ocupado;}).length;
-  var hibernandoCount=projAgIds.filter(function(id){return statusModeloNoProjeto(p,id).hibernando;}).length;
   raiz.append(h("div",{class:"status-cli"},[
     h("span",{texto:"estação-ai ▸ "+p.nome}),
-    h("span",{texto:"● "+trabalhando+" trabalhando"}),
-    hibernandoCount?h("span",{texto:"💤 "+hibernandoCount+" hibernando"}):null,
+    h("span",{texto:"⚙ Núcleo .lua · "+llmRotulo}),
+    pensandoNucleo?h("span",{texto:"● agindo"}):null,
     h("span",{texto:ts.filter(function(t){return t.status!=="concluida";}).length+" tarefa(s) abertas"}),
     h("span",{class:"spacer"}),
-    h("span",{texto:aba==="terminal"?("multi-terminal ("+TERMS.tabs.length+")"):(canal==="geral"?"#pensador":"@"+nomeAutor(canal))})
+    h("span",{texto:aba==="terminal"?("multi-terminal ("+TERMS.tabs.length+")"):"#nucleo-lua"})
   ]));
 }
 

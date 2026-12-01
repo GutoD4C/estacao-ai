@@ -13,7 +13,7 @@ use ai_memory_wiki::{AdmissionContext, AdmissionOp, WritePageRequest};
 use serde::{Deserialize, Serialize};
 
 use super::estado::{Estado, Mensagem, Projeto, RelatorioKernel, agora, eh_conversa, estacao};
-use super::llm_geral::{chamar_llm_geral, extrair_json_bruto};
+use super::llm_geral::{UsoNucleo, chamar_llm_geral, extrair_json_bruto};
 use crate::state::WebState;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -360,7 +360,9 @@ pub(crate) async fn planejar_unificacao_projetos(
         serde_json::to_string(&itens).unwrap_or_default()
     );
 
-    let Ok(resp) = chamar_llm_geral(state, &prompt, "", true, true, gasto_ciclo).await else {
+    let Ok(resp) =
+        chamar_llm_geral(state, None, &prompt, "", UsoNucleo::Unificacao, gasto_ciclo).await
+    else {
         return base_det;
     };
 
@@ -671,7 +673,17 @@ pub(crate) async fn executar_unificacao_fisica(
                 .find(|s| !s.is_empty())
                 .unwrap_or_default();
 
-            let mut agentes_unicos: Vec<String> = Vec::new();
+            let primeira_mensagem = e
+                .mensagens
+                .iter()
+                .filter(|m| {
+                    ids_origem.contains(&m.projeto)
+                        && m.autor == "voce"
+                        && !m.texto.trim().is_empty()
+                })
+                .min_by_key(|m| m.em)
+                .map(|m| m.texto.clone())
+                .unwrap_or_default();
             let mut membros_unicos: Vec<String> = Vec::new();
             let mut contexto_partes: Vec<String> = Vec::new();
             let mut historico_unificados: Vec<String> = Vec::new();
@@ -692,11 +704,6 @@ pub(crate) async fn executar_unificacao_fisica(
                 for ant in &p.unificado_de {
                     if !historico_unificados.contains(ant) {
                         historico_unificados.push(ant.clone());
-                    }
-                }
-                for a in &p.agentes {
-                    if !agentes_unicos.contains(a) {
-                        agentes_unicos.push(a.clone());
                     }
                 }
                 for m in &p.membros_npub {
@@ -721,7 +728,10 @@ pub(crate) async fn executar_unificacao_fisica(
                 if alvo.descricao.trim().is_empty() {
                     alvo.descricao = plano.resumo.clone();
                 }
-                alvo.agentes = agentes_unicos;
+                alvo.agentes.clear();
+                if alvo.objetivo_inicial.is_empty() {
+                    alvo.objetivo_inicial = primeira_mensagem;
+                }
                 alvo.membros_npub = membros_unicos;
                 alvo.compartilhado = compartilhado;
                 alvo.dono_npub = dono_npub;
@@ -741,6 +751,7 @@ pub(crate) async fn executar_unificacao_fisica(
             for t in &mut e.tarefas {
                 if ids_origem.contains(&t.projeto) {
                     t.projeto = sobrevivente_id.clone();
+                    t.agente = None;
                 }
             }
             for av in &mut e.avaliacoes {

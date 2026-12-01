@@ -29,52 +29,65 @@ end
 function kernel_ciclo(opcoes)
   opcoes = opcoes or {}
   local saida = resumo_vazio()
+  local alvo_id = (opcoes.projeto_id and opcoes.projeto_id ~= "") and opcoes.projeto_id or nil
 
-  -- 1. Seleção e auto-substituição da LLM Geral mais capaz dentro do orçamento.
-  local calibracao = estacao.calibrar_llm_geral(opcoes.calibrar == true)
+  -- 1. Seleção e auto-substituição da LLM Geral (do projeto alvo ou global) dentro do orçamento.
+  local calibracao = estacao.calibrar_llm_geral(opcoes.calibrar == true, alvo_id or "")
   saida.llm_ativa = calibracao.llm_ativa or ""
   if calibracao.trocada and calibracao.troca then
     table.insert(saida.substituicoes, calibracao.troca)
-    log("Auto-substituição da LLM Geral: " .. tostring(calibracao.troca.anterior) .. " -> " .. tostring(calibracao.troca.nova))
+    log("Auto-substituição da LLM: " .. tostring(calibracao.troca.anterior) .. " -> " .. tostring(calibracao.troca.nova))
   else
-    log("LLM Geral ativa: " .. tostring(saida.llm_ativa))
+    log("LLM ativa: " .. tostring(saida.llm_ativa))
   end
 
   if calibracao.orcamento_esgotado then
     log("Orçamento de tokens atingido; ciclo limitado às verificações determinísticas.")
   end
 
-  -- 2. Descoberta e unificação física de projetos/conversas sobre o mesmo tema.
-  local planos = estacao.planejar_unificacao()
-  if type(planos) == "table" then
-    for _, plano in ipairs(planos) do
-      local origem_qtd = (type(plano.origens) == "table") and #plano.origens or 0
-      if origem_qtd >= 2 then
-        local res = estacao.unificar_projetos(plano)
-        if res and res.ok then
-          table.insert(saida.unificacoes, res)
-          if res.relatorio_id then
-            table.insert(saida.relatorios, res.relatorio_id)
+  -- 2. No ciclo global, unifica chats/projetos fragmentados sobre o mesmo assunto.
+  if not alvo_id then
+    local planos = estacao.planejar_unificacao()
+    if type(planos) == "table" then
+      for _, plano in ipairs(planos) do
+        local origem_qtd = (type(plano.origens) == "table") and #plano.origens or 0
+        if origem_qtd >= 2 then
+          local res = estacao.unificar_projetos(plano)
+          if res and res.ok then
+            table.insert(saida.unificacoes, res)
+            if res.relatorio_id then
+              table.insert(saida.relatorios, res.relatorio_id)
+            end
+            log("Projeto unificado: " .. tostring(res.nome_canonico) .. " (" .. tostring(origem_qtd) .. " contextos)")
           end
-          log("Projeto unificado: " .. tostring(res.nome_canonico) .. " (" .. tostring(origem_qtd) .. " contextos)")
         end
       end
     end
   end
 
-  -- 3. Busca proativa de repetições e oportunidades de otimização por projeto.
+  -- 3. Cada projeto tem seu núcleo próprio: calibra sua LLM e age de forma autônoma
+  --    seguindo a diretriz inicial + repetições/oportunidades detectadas no projeto.
   local contextos = estacao.listar_contextos()
   local projetos = (type(contextos) == "table" and type(contextos.projetos) == "table") and contextos.projetos or {}
 
-  local limite_otim = tonumber(opcoes.max_otimizacoes) or 2
+  local limite_otim = tonumber(opcoes.max_otimizacoes) or (alvo_id and 1 or 4)
   local executadas = 0
 
   for _, proj in ipairs(projetos) do
-    local alvo_valido = (not opcoes.projeto_id) or (opcoes.projeto_id == "") or (proj.id == opcoes.projeto_id)
-    if alvo_valido and (not proj.eh_chat) and executadas < limite_otim then
+    local alvo_valido = (not alvo_id) or (proj.id == alvo_id)
+    if alvo_valido and (alvo_id or proj.ativo) and not proj.aguardando and (not proj.eh_chat) and executadas < limite_otim then
+      if not alvo_id then
+        local cal_proj = estacao.calibrar_llm_geral(opcoes.calibrar == true, proj.id)
+        if cal_proj and cal_proj.trocada and cal_proj.troca then
+          table.insert(saida.substituicoes, cal_proj.troca)
+          log("Auto-substituição em '" .. tostring(proj.nome) .. "': " .. tostring(cal_proj.troca.anterior) .. " -> " .. tostring(cal_proj.troca.nova))
+        end
+      end
+
       local diag = estacao.detectar_repeticoes(proj.id)
-      if diag and ((tonumber(diag.score) or 0) >= 2 or (opcoes.forcar_otimizacao == true)) then
-        log("Repetições detectadas em '" .. tostring(proj.nome) .. "' (score=" .. tostring(diag.score) .. "); iniciando otimização autônoma.")
+      local tem_objetivo = (type(proj.objetivo_inicial) == "string") and (proj.objetivo_inicial ~= "")
+      if diag and ((tonumber(diag.score) or 0) >= 2 or (opcoes.forcar_otimizacao == true) or (alvo_id and tem_objetivo)) then
+        log("Núcleo de '" .. tostring(proj.nome) .. "' agindo (score=" .. tostring(diag.score) .. ").")
         local otim = estacao.otimizar_projeto(proj.id, diag)
         if otim and otim.ok then
           executadas = executadas + 1

@@ -4,7 +4,7 @@ data-base: 26/11/2026
 ---
 # Visão geral
 
-A Estação-ai (versão **1.8.0**) é uma central local para coordenar vários agentes de IA (Claude Code, Codex, Antigravity, Gemini, Ollama e outros) em salas de chat 2D/3D e projetos de software com memória de longo prazo. O painel (`/web/`) utiliza autenticação descentralizada via **Nostr** (chave privada `nsec` / hex, QR Code NIP-46 ou extensão NIP-07) com sessão persistente.
+A Estação-ai (versão **1.8.1**) é uma central local para coordenar vários agentes de IA (Claude Code, Codex, Antigravity, Gemini, Ollama e outros) em salas de chat 2D/3D e projetos de software com memória de longo prazo. O painel (`/web/`) utiliza autenticação descentralizada via **Nostr** (chave privada `nsec` / hex, QR Code NIP-46 ou extensão NIP-07) com sessão persistente.
 
 ```mermaid
 flowchart LR
@@ -21,7 +21,7 @@ flowchart LR
 |---|---|---|
 | Chats e Chalé 3D | `/web/chat` | salas pessoais e compartilhadas (Nostr), debates, personagens caninos e Chalé 3D |
 | Projetos | `/web/projetos` | [[Projetos e tarefas]] |
-| Projeto expandido | `/web/projetos/<id>` | Pensador como orquestrador, painel lateral TAREFAS, multi-terminal integrado e memória |
+| Projeto expandido | `/web/projetos/<id>` | Núcleo Lua com LLM própria, painel lateral TAREFAS, multi-terminal integrado e memória |
 | Modelos de IA | `/web/modelos` | papéis pré-definidos (abas Chat e Projetos) e [[Agentes]] |
 | Consumo e uso | `/web/consumo` | [[Consumo e limites]] |
 | Documentação | `/web/docs` | guias e [[Tutorial completo]] integrados |
