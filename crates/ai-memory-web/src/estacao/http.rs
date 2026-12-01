@@ -15,7 +15,7 @@ use super::consumo::configurar_statusline_claude;
 use super::estado::{
     Agente, AvaliacaoAgente, Estacao, KernelConfig, Mensagem, NostrContato, NostrPerfil, PAPEIS,
     Papel, Projeto, RelatorioKernel, Tarefa, TrocaLlmGeral, agente_pertence_a_projeto, agora,
-    estacao, grupo_do_agente, limite_agentes_por_pessoa, papel,
+    eh_conversa, estacao, grupo_do_agente, limite_agentes_por_pessoa, papel,
 };
 use super::execucao::{
     avaliar_com_mediador, enviar, executar_tarefa, iniciar_debate, verificar_ideias,
@@ -486,6 +486,16 @@ pub(crate) async fn api_acao(
                     if projeto.compartilhado_por.is_empty() {
                         projeto.compartilhado_por = atual.compartilhado_por;
                     }
+                    if projeto.unificado_de.is_empty() {
+                        projeto.unificado_de = atual.unificado_de;
+                    }
+                    if projeto.ultima_otimizacao_em == 0 {
+                        projeto.ultima_otimizacao_em = atual.ultima_otimizacao_em;
+                    }
+                    projeto.objetivo_inicial = atual.objetivo_inicial;
+                    projeto.nucleo = atual.nucleo;
+                    projeto.llm_metricas = atual.llm_metricas;
+                    projeto.llm_trocas = atual.llm_trocas;
                 }
                 if projeto.dono_npub.trim().is_empty() && !meu_npub.is_empty() {
                     projeto.dono_npub = meu_npub.clone();
@@ -560,6 +570,9 @@ pub(crate) async fn api_acao(
                 {
                     return Err("Modelo inexistente.".into());
                 }
+                if e.projeto(&tarefa.projeto).is_some_and(|p| !eh_conversa(p)) {
+                    tarefa.agente = None;
+                }
                 tarefa.atualizado = agora();
                 if let Some(atual) = e.tarefas.iter_mut().find(|t| t.id == tarefa.id) {
                     tarefa.status = atual.status.clone();
@@ -602,6 +615,15 @@ pub(crate) async fn api_acao(
                     && e.agente(a).is_none()
                 {
                     return Err("Modelo inexistente.".into());
+                }
+                if agente.is_some()
+                    && e.tarefas
+                        .iter()
+                        .find(|t| t.id == tarefa)
+                        .and_then(|t| e.projeto(&t.projeto))
+                        .is_some_and(|p| !eh_conversa(p))
+                {
+                    return Err("Tarefas do projeto são executadas pelo núcleo.".into());
                 }
                 let t = e
                     .tarefas

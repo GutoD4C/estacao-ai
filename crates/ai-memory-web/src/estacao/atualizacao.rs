@@ -346,9 +346,77 @@ pub(crate) fn nome_arquivo_seguro(nome: &str) -> Result<String, String> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn extrair_exec_start_path(stdout: &str) -> Option<&str> {
+    stdout
+        .split(';')
+        .find_map(|part| {
+            part.trim()
+                .trim_start_matches('{')
+                .trim()
+                .strip_prefix("path=")
+        })
+        .map(|s| s.trim_end_matches('}').trim())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(target_os = "linux")]
+fn servico_usuario_ativo_para_exe(exe_atual: &Path) -> bool {
+    let ativo = std::process::Command::new("systemctl")
+        .args(["--user", "is-active", "--quiet", "estacao-ai.service"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ativo {
+        return false;
+    }
+    let Ok(out) = std::process::Command::new("systemctl")
+        .args([
+            "--user",
+            "show",
+            "-p",
+            "ExecStart",
+            "--value",
+            "estacao-ai.service",
+        ])
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let Some(path_token) = extrair_exec_start_path(&stdout) else {
+        return false;
+    };
+    match (
+        std::fs::canonicalize(path_token),
+        std::fs::canonicalize(exe_atual),
+    ) {
+        (Ok(unit_exe), Ok(curr_exe)) => unit_exe == curr_exe,
+        _ => Path::new(path_token) == exe_atual,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn agendar_reinicio_linux(exe_atual: &Path, data_dir: &Path) -> bool {
+    let mut cmd = std::process::Command::new("systemd-run");
+    cmd.args(["--user", "--collect", "--on-active=2s"]);
+    if servico_usuario_ativo_para_exe(exe_atual) {
+        cmd.args(["systemctl", "--user", "restart", "estacao-ai.service"]);
+    } else {
+        cmd.arg(exe_atual)
+            .arg("--data-dir")
+            .arg(data_dir)
+            .args(["app", "--no-open"]);
+    }
+    cmd.status().is_ok_and(|status| status.success())
+}
+
+#[cfg(target_os = "linux")]
 fn aplicar_deb_linux(
     deb_bytes: &[u8],
     nome_arquivo: &str,
+    state: Arc<WebState>,
 ) -> Result<(String, bool, Option<String>), String> {
     let nome_seguro = nome_arquivo_seguro(nome_arquivo)?;
     let tmp_dir =
@@ -380,17 +448,27 @@ fn aplicar_deb_linux(
     // Tenta substituir o executável atual diretamente (instalação de usuário em ~/.local/...).
     if substituir_binario_atomico(&novo_bin, &exe_atual).is_ok() {
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            let link_bin = home.join(".local/bin/estacao-ai");
-            if link_bin.exists() && link_bin != exe_atual {
-                let _ = substituir_binario_atomico(&novo_bin, &link_bin);
+            for destino in [
+                home.join(".local/bin/estacao-ai"),
+                home.join(".local/lib/estacao-ai/estacao-ai"),
+            ] {
+                if destino.exists() && destino != exe_atual {
+                    let _ = substituir_binario_atomico(&novo_bin, &destino);
+                }
             }
         }
-        // Reinicia o serviço de usuário em segundo plano para carregar o novo binário.
-        tokio::spawn(async {
-            tokio::time::sleep(Duration::from_millis(800)).await;
-            let _ = std::process::Command::new("systemctl")
-                .args(["--user", "restart", "estacao-ai.service"])
-                .status();
+        // O reinício precisa sobreviver ao encerramento do runtime do servidor.
+        let agendado = agendar_reinicio_linux(&exe_atual, state.wiki.data_dir());
+        if !agendado {
+            return Ok((
+                "Atualização instalada. Feche e abra novamente a Estação I.A para ativá-la.".into(),
+                false,
+                None,
+            ));
+        }
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(650)).await;
+            state.request_shutdown();
         });
         return Ok((
             "Atualização aplicada diretamente do GitHub! Reiniciando a Estação I.A…".to_owned(),
@@ -607,7 +685,7 @@ pub(crate) async fn api_aplicar_atualizacao(
         #[cfg(target_os = "linux")]
         {
             if asset.name.ends_with(".deb") {
-                aplicar_deb_linux(&bytes, &asset.name)
+                aplicar_deb_linux(&bytes, &asset.name, Arc::clone(&state))
             } else {
                 Err("Formato de pacote Linux não suportado para aplicação automática.".to_owned())
             }
@@ -713,5 +791,13 @@ mod tests {
         assert!(nome_arquivo_seguro("/etc/passwd").is_err());
         assert!(nome_arquivo_seguro("..\\evil.exe").is_err());
         assert!(nome_arquivo_seguro("").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn extrair_exec_start_path_le_formato_systemd() {
+        let linha = "{ path=/usr/bin/estacao-ai ; argv[]=/usr/bin/estacao-ai serve --transport http --enable-web ; ignore_errors=no }";
+        assert_eq!(extrair_exec_start_path(linha), Some("/usr/bin/estacao-ai"));
+        assert_eq!(extrair_exec_start_path("argv[]=/bin/true"), None);
     }
 }

@@ -35,7 +35,8 @@ install -m 0644 "${REPO_DIR}/LICENSE" "${REPO_DIR}/NOTICE" "${STAGE_DIR}/usr/lib
 install -Dm644 "${REPO_DIR}/packaging/desktop/atalho-autostart.desktop" "${STAGE_DIR}/etc/xdg/autostart/estacao-ai-atalho.desktop"
 ln -sf ../lib/estacao-ai/estacao-ai "${STAGE_DIR}/usr/bin/estacao-ai"
 
-install -m 0644 "${REPO_DIR}/packaging/desktop/estacao-ai.desktop" "${STAGE_DIR}/usr/share/applications/estacao-ai.desktop"
+sed 's|^Exec=estacao-ai app$|Exec=/usr/bin/estacao-ai app|' "${REPO_DIR}/packaging/desktop/estacao-ai.desktop" > "${STAGE_DIR}/usr/share/applications/estacao-ai.desktop"
+chmod 0644 "${STAGE_DIR}/usr/share/applications/estacao-ai.desktop"
 install -m 0644 "${REPO_DIR}/docs/logo.png" "${STAGE_DIR}/usr/share/icons/hicolor/256x256/apps/estacao-ai.png"
 
 cat > "${STAGE_DIR}/usr/lib/systemd/user/estacao-ai.service" <<'EOF'

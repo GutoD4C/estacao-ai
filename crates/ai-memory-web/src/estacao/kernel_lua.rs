@@ -10,20 +10,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use mlua::{Lua, LuaOptions, LuaSerdeExt, StdLib, Value as LuaValue};
 use serde::{Deserialize, Serialize};
 
-use super::estado::{Estacao, agora, estacao};
+use super::estado::{Estacao, Estado, KernelConfig, agora, eh_conversa, estacao};
 use super::http::autorizar;
 use super::kernel_autonomo::{
     DiagnosticoRepeticoes, detectar_repeticoes_projeto, montar_snapshot_contextos,
     otimizar_projeto_autonomo,
 };
 use super::llm_geral::{
-    calibrar_e_auto_substituir, listar_candidatos_llm, normalizar_dia_orcamento,
+    alvo_mut, alvo_ref, calibrar_e_auto_substituir, listar_candidatos_llm, normalizar_dia_orcamento,
 };
 use super::unificacao::{
     PlanoUnificacao, executar_unificacao_fisica, planejar_unificacao_projetos,
@@ -33,6 +33,12 @@ use crate::state::WebState;
 
 pub(crate) const DEFAULT_KERNEL_LUA: &str = include_str!("lua/kernel.lua");
 const MAX_MEMORIA_LUA_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Default, Deserialize)]
+pub(crate) struct KernelQuery {
+    #[serde(default)]
+    pub projeto: Option<String>,
+}
 
 #[derive(Clone, Default, Deserialize)]
 pub(crate) struct OpcoesCicloKernel {
@@ -49,6 +55,8 @@ pub(crate) struct OpcoesCicloKernel {
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct KernelConfigUpdate {
     #[serde(default)]
+    pub projeto_id: Option<String>,
+    #[serde(default)]
     pub ativo: Option<bool>,
     #[serde(default)]
     pub intervalo_seg: Option<u64>,
@@ -59,18 +67,49 @@ pub(crate) struct KernelConfigUpdate {
     #[serde(default)]
     pub llm_ativa_chave: Option<String>,
     #[serde(default)]
+    pub objetivo_inicial: Option<String>,
+    #[serde(default)]
     pub script_lua: Option<String>,
     #[serde(default)]
     pub restaurar_padrao: bool,
 }
 
-fn caminho_script_lua(est: &Estacao) -> PathBuf {
+fn sanitizar_id_pasta(raw: &str) -> String {
+    let limpo: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    if limpo.is_empty() {
+        "projeto".into()
+    } else {
+        limpo
+    }
+}
+
+fn validar_projeto(e: &Estado, id: Option<&str>) -> Result<(), String> {
+    if let Some(id) = id
+        && e.projeto(id).is_none_or(eh_conversa)
+    {
+        return Err("Projeto inexistente.".into());
+    }
+    Ok(())
+}
+
+fn caminho_script_lua(est: &Estacao, projeto_id: Option<&str>) -> PathBuf {
+    if let Some(pid) = projeto_id.filter(|s| !s.trim().is_empty()) {
+        return est
+            .dir
+            .join("projetos")
+            .join(sanitizar_id_pasta(pid))
+            .join("kernel.lua");
+    }
     est.dir.join("kernel.lua")
 }
 
-/// Lê `<data_dir>/estacao/kernel.lua` se existir e não for vazio, ou devolve o kernel embutido.
-pub(crate) fn carregar_script_lua(est: &Estacao) -> (String, bool) {
-    let arq = caminho_script_lua(est);
+/// Lê o script `.lua` customizado do projeto (ou global), senão devolve o kernel embutido.
+pub(crate) fn carregar_script_lua(est: &Estacao, projeto_id: Option<&str>) -> (String, bool) {
+    let arq = caminho_script_lua(est, projeto_id);
     if let Ok(txt) = std::fs::read_to_string(&arq)
         && !txt.trim().is_empty()
     {
@@ -94,7 +133,13 @@ pub(crate) async fn executar_ciclo_kernel(
 ) -> Result<serde_json::Value, String> {
     let est = estacao(&state);
     let _trava_kernel = est.kernel_trava.lock().await;
-    let (codigo_lua, _customizado) = carregar_script_lua(&est);
+    let alvo_pid = (!opcoes.projeto_id.trim().is_empty()).then_some(opcoes.projeto_id.as_str());
+    let contexto = {
+        let e = est.estado.lock().await;
+        validar_projeto(&e, alvo_pid)?;
+        alvo_pid.and_then(|id| e.projeto(id)).cloned()
+    };
+    let (codigo_lua, _customizado) = carregar_script_lua(&est, alvo_pid);
 
     let gasto_ciclo = Arc::new(tokio::sync::Mutex::new(0u64));
     let logs = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -103,7 +148,13 @@ pub(crate) async fn executar_ciclo_kernel(
     let stdlib = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE;
     let lua = Lua::new_with(stdlib, LuaOptions::default())
         .map_err(|e| format!("Falha ao iniciar VM Lua 5.4: {e}"))?;
-    let _ = lua.set_memory_limit(MAX_MEMORIA_LUA_BYTES);
+    lua.set_memory_limit(MAX_MEMORIA_LUA_BYTES)
+        .map_err(|e| e.to_string())?;
+    for funcao in ["loadfile", "dofile"] {
+        lua.globals()
+            .set(funcao, LuaValue::Nil)
+            .map_err(|e| e.to_string())?;
+    }
 
     let tbl = lua
         .create_table()
@@ -137,18 +188,24 @@ pub(crate) async fn executar_ciclo_kernel(
         tbl.set("obter_logs", f).map_err(|e| e.to_string())?;
     }
 
-    // estacao.calibrar_llm_geral(forcar_benchmark)
+    // estacao.calibrar_llm_geral(forcar_benchmark, projeto_id)
     {
         let st = Arc::clone(&state);
         let gasto = Arc::clone(&gasto_ciclo);
+        let alvo = alvo_pid.map(str::to_owned);
         let f = lua
-            .create_async_function(move |lua, forcar: Option<bool>| {
+            .create_async_function(move |lua, (forcar, pid): (Option<bool>, Option<String>)| {
+                let pid = alvo.clone().or(pid);
                 let st = Arc::clone(&st);
                 let gasto = Arc::clone(&gasto);
                 async move {
                     let mut g = gasto.lock().await;
+                    let pid_opt = pid.as_deref().filter(|s| !s.trim().is_empty());
+                    validar_projeto(&*estacao(&st).estado.lock().await, pid_opt)
+                        .map_err(mlua::Error::external)?;
                     let res =
-                        calibrar_e_auto_substituir(&st, forcar.unwrap_or(false), &mut g).await;
+                        calibrar_e_auto_substituir(&st, pid_opt, forcar.unwrap_or(false), &mut g)
+                            .await;
                     let json = serde_json::to_value(res).unwrap_or_default();
                     json_para_lua(&lua, &json)
                 }
@@ -161,11 +218,13 @@ pub(crate) async fn executar_ciclo_kernel(
     // estacao.listar_contextos()
     {
         let st = Arc::clone(&state);
+        let alvo = alvo_pid.map(str::to_owned);
         let f = lua
             .create_async_function(move |lua, ()| {
+                let alvo = alvo.clone();
                 let st = Arc::clone(&st);
                 async move {
-                    let snap = montar_snapshot_contextos(&st).await;
+                    let snap = montar_snapshot_contextos(&st, alvo.as_deref()).await;
                     json_para_lua(&lua, &snap)
                 }
             })
@@ -174,7 +233,7 @@ pub(crate) async fn executar_ciclo_kernel(
     }
 
     // estacao.planejar_unificacao()
-    {
+    if alvo_pid.is_none() {
         let st = Arc::clone(&state);
         let gasto = Arc::clone(&gasto_ciclo);
         let f = lua
@@ -195,7 +254,7 @@ pub(crate) async fn executar_ciclo_kernel(
     }
 
     // estacao.unificar_projetos(plano)
-    {
+    if alvo_pid.is_none() {
         let st = Arc::clone(&state);
         let f = lua
             .create_async_function(move |lua, val: LuaValue| {
@@ -227,8 +286,10 @@ pub(crate) async fn executar_ciclo_kernel(
     // estacao.detectar_repeticoes(projeto_id)
     {
         let st = Arc::clone(&state);
+        let alvo = alvo_pid.map(str::to_owned);
         let f = lua
             .create_async_function(move |lua, projeto_id: String| {
+                let projeto_id = alvo.clone().unwrap_or(projeto_id);
                 let st = Arc::clone(&st);
                 async move {
                     let res = detectar_repeticoes_projeto(&st, &projeto_id)
@@ -247,8 +308,10 @@ pub(crate) async fn executar_ciclo_kernel(
     {
         let st = Arc::clone(&state);
         let gasto = Arc::clone(&gasto_ciclo);
+        let alvo = alvo_pid.map(str::to_owned);
         let f = lua
             .create_async_function(move |lua, (projeto_id, diag_val): (String, LuaValue)| {
+                let projeto_id = alvo.clone().unwrap_or(projeto_id);
                 let st = Arc::clone(&st);
                 let gasto = Arc::clone(&gasto);
                 async move {
@@ -282,6 +345,13 @@ pub(crate) async fn executar_ciclo_kernel(
     // estacao.registrar_aprendizado(escopo, categoria, titulo, conteudo, links)
     {
         let st = Arc::clone(&state);
+        let escopo_projeto = contexto.as_ref().map(|p| {
+            if p.memoria.trim().is_empty() {
+                format!("default/{}", slugificar(&p.nome))
+            } else {
+                p.memoria.clone()
+            }
+        });
         let f = lua
             .create_async_function(
                 move |lua,
@@ -292,6 +362,7 @@ pub(crate) async fn executar_ciclo_kernel(
                     String,
                     LuaValue,
                 )| {
+                    let escopo = escopo_projeto.clone().unwrap_or(escopo);
                     let st = Arc::clone(&st);
                     async move {
                         let links: Vec<String> = lua_para_json(&lua, links_val)
@@ -378,8 +449,10 @@ pub(crate) async fn executar_ciclo_kernel(
 
     let _ = est
         .mudar(|e| {
-            e.kernel_config.ultimo_ciclo_em = agora();
-            e.kernel_config.ultimo_resumo = resumo.clone();
+            validar_projeto(e, alvo_pid)?;
+            let (cfg, _, _) = alvo_mut(e, alvo_pid);
+            cfg.ultimo_ciclo_em = agora();
+            cfg.ultimo_resumo = resumo.clone();
             Ok(())
         })
         .await;
@@ -409,49 +482,95 @@ pub(crate) fn iniciar_scheduler_kernel(state: Arc<WebState>) {
         // Pequena folga inicial para não competir com o bootstrap da subida do servidor.
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
-            let (ativo, intervalo, ultimo) = {
-                let est = estacao(&state);
-                let g = est.estado.lock().await;
-                (
-                    g.kernel_config.ativo,
-                    g.kernel_config.intervalo_seg.max(60),
-                    g.kernel_config.ultimo_ciclo_em,
-                )
+            let devido = |cfg: &KernelConfig| {
+                cfg.ativo
+                    && cfg.aguardando_confirmacao.is_empty()
+                    && agora().saturating_sub(cfg.ultimo_ciclo_em)
+                        >= cfg.intervalo_seg.max(60) as i64
             };
-            if ativo && (agora() - ultimo) >= intervalo as i64 {
-                let _ =
-                    executar_ciclo_kernel(Arc::clone(&state), OpcoesCicloKernel::default()).await;
+            if devido(&est.estado.lock().await.kernel_config) {
+                // Os scripts de projeto são agendados separadamente, cada um com seu intervalo.
+                let opcoes = OpcoesCicloKernel {
+                    max_otimizacoes: Some(0),
+                    ..Default::default()
+                };
+                let _ = executar_ciclo_kernel(Arc::clone(&state), opcoes).await;
             }
-            tokio::time::sleep(Duration::from_secs(intervalo.min(120))).await;
+            let projetos: Vec<_> = est
+                .estado
+                .lock()
+                .await
+                .projetos
+                .iter()
+                .filter(|p| !eh_conversa(p) && devido(&p.nucleo))
+                .map(|p| p.id.clone())
+                .collect();
+            for projeto_id in projetos {
+                let opcoes = OpcoesCicloKernel {
+                    projeto_id,
+                    ..Default::default()
+                };
+                let _ = executar_ciclo_kernel(Arc::clone(&state), opcoes).await;
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
         }
     });
 }
 
-/// `GET /estacao/api/kernel`: estado completo do núcleo `.lua`, LLM Geral, trocas e relatórios.
+/// `GET /estacao/api/kernel`: estado do núcleo `.lua`, LLM ativa, trocas e relatórios (global ou de um projeto).
 pub(crate) async fn api_kernel_estado(
     axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
     State(state): State<Arc<WebState>>,
     level: Option<axum::Extension<ai_memory_core::AuthLevel>>,
     headers: HeaderMap,
+    Query(q): Query<KernelQuery>,
 ) -> Response {
     if let Err(r) = autorizar(&i18n, &state, level, &headers).await {
         return r;
     }
     iniciar_scheduler_kernel(Arc::clone(&state));
+    let pid_opt = q
+        .projeto
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let est = estacao(&state);
     let snapshot = {
         let mut g = est.estado.lock().await;
-        normalizar_dia_orcamento(&mut g.kernel_config);
+        if let Err(e) = validar_projeto(&g, pid_opt) {
+            return (StatusCode::NOT_FOUND, e).into_response();
+        }
+        normalizar_dia_orcamento(alvo_mut(&mut g, pid_opt).0);
         g.clone()
     };
-    let candidatos = listar_candidatos_llm(&state, &snapshot, true).await;
-    let (script_lua, customizado) = carregar_script_lua(&est);
+    let candidatos = listar_candidatos_llm(&state, &snapshot, pid_opt, true).await;
+    let (script_lua, customizado) = carregar_script_lua(&est, pid_opt);
+    let cfg = alvo_ref(&snapshot, pid_opt).0.clone();
+    let (trocas_llm, relatorios, objetivo_inicial) = if let Some(pid) = pid_opt
+        && let Some(p) = snapshot.projeto(pid)
+    {
+        let rels: Vec<_> = snapshot
+            .kernel_relatorios
+            .iter()
+            .filter(|r| r.projeto_id == pid)
+            .cloned()
+            .collect();
+        (p.llm_trocas.clone(), rels, p.objetivo_inicial.clone())
+    } else {
+        (
+            snapshot.llm_trocas.clone(),
+            snapshot.kernel_relatorios.clone(),
+            String::new(),
+        )
+    };
 
     Json(serde_json::json!({
-        "config": snapshot.kernel_config,
+        "projeto_id": pid_opt.unwrap_or(""),
+        "objetivo_inicial": objetivo_inicial,
+        "config": cfg,
         "candidatos_llm": candidatos,
-        "trocas_llm": snapshot.llm_trocas,
-        "relatorios": snapshot.kernel_relatorios,
+        "trocas_llm": trocas_llm,
+        "relatorios": relatorios,
         "script_lua": script_lua,
         "script_customizado": customizado,
     }))
@@ -480,7 +599,7 @@ pub(crate) async fn api_kernel_executar(
     }
 }
 
-/// `POST /estacao/api/kernel/config`: atualiza parâmetros do núcleo, LLM ativa, orçamento ou script `.lua`.
+/// `POST /estacao/api/kernel/config`: atualiza parâmetros do núcleo, LLM ativa, orçamento ou script `.lua` (global ou de um projeto).
 pub(crate) async fn api_kernel_config(
     axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
     State(state): State<Arc<WebState>>,
@@ -491,12 +610,25 @@ pub(crate) async fn api_kernel_config(
     if let Err(r) = autorizar(&i18n, &state, level, &headers).await {
         return r;
     }
+    let pid_opt = req
+        .projeto_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let est = estacao(&state);
+    let snapshot = est.estado.lock().await.clone();
+    if let Err(e) = validar_projeto(&snapshot, pid_opt) {
+        return (StatusCode::NOT_FOUND, e).into_response();
+    }
+    let arq_lua = caminho_script_lua(&est, pid_opt);
 
     if req.restaurar_padrao {
-        let _ = std::fs::remove_file(caminho_script_lua(&est));
+        if let Err(e) = std::fs::remove_file(&arq_lua)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+        }
     } else if let Some(script) = &req.script_lua {
-        // Valida sintaxe Lua antes de gravar em disco.
         let stdlib =
             StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE;
         let lua = match Lua::new_with(stdlib, LuaOptions::default()) {
@@ -512,9 +644,7 @@ pub(crate) async fn api_kernel_config(
         if let Err(e) = lua.load(script).into_function() {
             return (StatusCode::BAD_REQUEST, format!("Script Lua inválido: {e}")).into_response();
         }
-        if let Err(e) = std::fs::create_dir_all(&est.dir)
-            .and_then(|_| std::fs::write(caminho_script_lua(&est), script))
-        {
+        if let Err(e) = ai_memory_wiki::write_atomic(&arq_lua, script.as_bytes()) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Falha ao salvar kernel.lua: {e}"),
@@ -523,37 +653,44 @@ pub(crate) async fn api_kernel_config(
         }
     }
 
-    let snapshot = est.estado.lock().await.clone();
-    let candidatos = listar_candidatos_llm(&state, &snapshot, true).await;
+    let candidatos = listar_candidatos_llm(&state, &snapshot, pid_opt, true).await;
 
     let res = est
         .mudar(|e| {
-            normalizar_dia_orcamento(&mut e.kernel_config);
+            validar_projeto(e, pid_opt)?;
+            if let Some(pid) = pid_opt
+                && let Some(obj) = &req.objetivo_inicial
+                && let Some(p) = e.projetos.iter_mut().find(|p| p.id == pid)
+            {
+                p.objetivo_inicial = obj.trim().to_owned();
+            }
+            let (cfg, _, _) = alvo_mut(e, pid_opt);
+            normalizar_dia_orcamento(cfg);
             if let Some(a) = req.ativo {
-                e.kernel_config.ativo = a;
+                cfg.ativo = a;
             }
             if let Some(seg) = req.intervalo_seg {
-                e.kernel_config.intervalo_seg = seg.clamp(60, 86_400);
+                cfg.intervalo_seg = seg.clamp(60, 86_400);
             }
             if let Some(oc) = req.orcamento_tokens_ciclo {
-                e.kernel_config.orcamento_tokens_ciclo = oc.clamp(1_000, 2_000_000);
+                cfg.orcamento_tokens_ciclo = oc.clamp(1_000, 2_000_000);
             }
             if let Some(od) = req.orcamento_tokens_dia {
-                e.kernel_config.orcamento_tokens_dia = od.clamp(5_000, 10_000_000);
+                cfg.orcamento_tokens_dia = od.clamp(5_000, 10_000_000);
             }
             if let Some(chave) = &req.llm_ativa_chave
                 && !chave.trim().is_empty()
                 && let Some(cand) = candidatos.iter().find(|c| c.modelo.chave == chave.trim())
             {
-                e.kernel_config.llm_ativa = Some(cand.modelo.clone());
+                cfg.llm_ativa = Some(cand.modelo.clone());
             }
-            Ok(e.kernel_config.clone())
+            Ok(cfg.clone())
         })
         .await;
 
     match res {
         Ok(cfg) => {
-            let (script_lua, script_customizado) = carregar_script_lua(&est);
+            let (script_lua, script_customizado) = carregar_script_lua(&est, pid_opt);
             Json(serde_json::json!({
                 "ok": true,
                 "config": cfg,

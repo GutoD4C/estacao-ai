@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use super::estado::{Estado, Mensagem, Projeto, RelatorioKernel, agora, eh_conversa, estacao};
-use super::llm_geral::{chamar_llm_geral, extrair_json_bruto};
+use super::llm_geral::{UsoNucleo, chamar_llm_geral, extrair_json_bruto};
 use super::processo::expandir_home;
 use super::unificacao::{registrar_pagina_wiki, slugificar};
 use crate::state::WebState;
@@ -57,6 +58,10 @@ struct PlanoOtimizacaoLlm {
     #[serde(default)]
     resumo: String,
     #[serde(default)]
+    resposta: String,
+    #[serde(default)]
+    confirmacao: String,
+    #[serde(default)]
     acoes: Vec<EdicaoArquivo>,
     #[serde(default)]
     aprendizados: Vec<AprendizadoSpec>,
@@ -69,6 +74,8 @@ struct EdicaoArquivo {
     buscar: String,
     #[serde(default)]
     substituir: String,
+    #[serde(default)]
+    criar: String,
     #[serde(default)]
     motivo: String,
 }
@@ -334,9 +341,49 @@ fn resolver_arquivo_confinado(raiz: &Path, relativo: &str) -> Option<PathBuf> {
     canon_cand.starts_with(&canon_raiz).then_some(canon_cand)
 }
 
+/// Garante que um novo arquivo relativo permaneça estritamente dentro de `raiz` (sem traversal).
+fn resolver_arquivo_para_criar(raiz: &Path, relativo: &str) -> Option<PathBuf> {
+    let clean = relativo.trim().trim_start_matches("./");
+    if clean.is_empty() {
+        return None;
+    }
+    let rel_path = Path::new(clean);
+    if rel_path.is_absolute()
+        || !rel_path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let canon_raiz = std::fs::canonicalize(raiz).ok()?;
+    let mut parent = canon_raiz.clone();
+    for parte in rel_path.parent()?.components() {
+        parent.push(parte.as_os_str());
+        match std::fs::create_dir(&parent) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        parent = parent.canonicalize().ok()?;
+        if !parent.starts_with(&canon_raiz) || !parent.is_dir() {
+            return None;
+        }
+    }
+    Some(parent.join(rel_path.file_name()?))
+}
+
 fn aplicar_edicoes_confinadas(raiz: &Path, edicoes: &[EdicaoArquivo]) -> Vec<String> {
     let mut alterados = Vec::new();
     for ed in edicoes {
+        if !ed.criar.trim().is_empty() && ed.buscar.is_empty() {
+            if let Some(abs) = resolver_arquivo_para_criar(raiz, &ed.arquivo)
+                && let Ok(mut arquivo) = std::fs::File::create_new(&abs)
+                && std::io::Write::write_all(&mut arquivo, ed.criar.as_bytes()).is_ok()
+            {
+                alterados.push(ed.arquivo.clone());
+            }
+            continue;
+        }
         if ed.buscar.is_empty() || ed.buscar == ed.substituir {
             continue;
         }
@@ -355,6 +402,52 @@ fn aplicar_edicoes_confinadas(raiz: &Path, edicoes: &[EdicaoArquivo]) -> Vec<Str
         }
     }
     alterados
+}
+
+fn coletar_contexto_pasta(
+    pasta_raw: &str,
+    arquivos_prioritarios: &[String],
+) -> (Option<PathBuf>, String) {
+    let limpa = pasta_raw.trim();
+    if limpa.is_empty() {
+        return (None, String::new());
+    }
+    let p = expandir_home(limpa);
+    if !p.is_dir() {
+        return (None, String::new());
+    }
+    let mut usados = HashSet::new();
+    let mut contexto_codigo = String::new();
+    for rel in arquivos_prioritarios.iter().take(4) {
+        if usados.insert(rel.clone())
+            && let Some(abs) = resolver_arquivo_confinado(&p, rel)
+            && let Ok(txt) = std::fs::read_to_string(&abs)
+        {
+            let trecho: String = txt.chars().take(2400).collect();
+            contexto_codigo.push_str(&format!("\n--- Arquivo: {rel} ---\n{trecho}\n"));
+        }
+    }
+    if usados.len() < 3 {
+        let mut extras = Vec::new();
+        coletar_arquivos_codigo(&p, &mut extras, 12);
+        for abs in extras {
+            let rel = abs
+                .strip_prefix(&p)
+                .unwrap_or(&abs)
+                .to_string_lossy()
+                .into_owned();
+            if usados.len() >= 4 {
+                break;
+            }
+            if usados.insert(rel.clone())
+                && let Ok(txt) = std::fs::read_to_string(&abs)
+            {
+                let trecho: String = txt.chars().take(1800).collect();
+                contexto_codigo.push_str(&format!("\n--- Arquivo: {rel} ---\n{trecho}\n"));
+            }
+        }
+    }
+    (Some(p), contexto_codigo)
 }
 
 fn projeto_ocupado_manual(e: &Estado, projeto_id: &str) -> bool {
@@ -379,40 +472,34 @@ pub(crate) async fn otimizar_projeto_autonomo(
         let Some(p) = e.projeto(projeto_id) else {
             return Err(format!("Projeto '{projeto_id}' não encontrado."));
         };
+        if !p.nucleo.aguardando_confirmacao.is_empty() {
+            return Err("Aguardando confirmação do usuário.".into());
+        }
         if projeto_ocupado_manual(&e, projeto_id) {
             return Err("Projeto em execução manual no momento; otimização adiada.".into());
         }
         p.clone()
     };
 
-    let pasta_expandida = if proj.pasta.trim().is_empty() {
-        None
+    let (pasta_expandida, contexto_codigo) =
+        coletar_contexto_pasta(&proj.pasta, &diag.arquivos_candidatos);
+    let diretriz = if proj.objetivo_inicial.trim().is_empty() {
+        "(sem diretriz inicial registrada; priorizar qualidade e eliminação de repetições)"
+            .to_owned()
     } else {
-        let p = expandir_home(proj.pasta.trim());
-        p.is_dir().then_some(p)
+        proj.objetivo_inicial.trim().to_owned()
     };
 
-    // Coleta trechos dos arquivos candidatos para contextualizar a LLM Geral sem estourar prompt.
-    let mut contexto_codigo = String::new();
-    if let Some(raiz) = &pasta_expandida {
-        for rel in diag.arquivos_candidatos.iter().take(4) {
-            if let Some(abs) = resolver_arquivo_confinado(raiz, rel)
-                && let Ok(txt) = std::fs::read_to_string(&abs)
-            {
-                let trecho: String = txt.chars().take(2800).collect();
-                contexto_codigo.push_str(&format!("\n--- Arquivo: {rel} ---\n{trecho}\n"));
-            }
-        }
-    }
-
     let prompt = format!(
-        "Você é a LLM Geral do núcleo autônomo do Estação I.A atuando no projeto '{}'.\n\
-         Diagnóstico de repetições encontrado:\n{}\n{}\n\
-         Proponha otimizações concretas. Quando houver código-fonte anexado, forneça edições exatas \
-         de string (buscar -> substituir) para eliminar repetições e melhorar clareza.\n\
+        "Você é o Núcleo Autônomo (.lua) dedicado exclusivamente ao projeto '{}'.\n\
+         Primeira diretriz/objetivo do usuário neste projeto:\n{}\n\
+         Diagnóstico de repetições e uso encontrado:\n{}\n{}\n\
+         Proponha otimizações concretas alinhadas ao objetivo do projeto e execute diretamente. Quando houver código-fonte anexado, forneça edições exatas \
+         de string (buscar -> substituir) ou criação de arquivo (`criar`) para eliminar repetições e resolver melhorias por conta própria.\n\
          Responda SOMENTE JSON válido no formato:\n\
-         {{\"resumo\":\"O que foi otimizado\",\"acoes\":[{{\"arquivo\":\"caminho/relativo\",\"buscar\":\"trecho exato\",\"substituir\":\"trecho otimizado\",\"motivo\":\"por quê\"}}],\"aprendizados\":[{{\"categoria\":\"concepts\",\"titulo\":\"Título curto\",\"conteudo\":\"Lição aprendida ligada ao projeto\"}}]}}",
+         {{\"resumo\":\"O que foi otimizado\",\"acoes\":[{{\"arquivo\":\"caminho/relativo\",\"buscar\":\"trecho exato\",\"substituir\":\"trecho otimizado\",\"criar\":\"\",\"motivo\":\"por quê\"}}],\"aprendizados\":[{{\"categoria\":\"concepts\",\"titulo\":\"Título curto\",\"conteudo\":\"Lição aprendida ligada ao projeto\"}}]}}",
         proj.nome,
+        diretriz,
         serde_json::to_string_pretty(&diag.padroes).unwrap_or_default(),
         contexto_codigo
     );
@@ -423,7 +510,15 @@ pub(crate) async fn otimizar_projeto_autonomo(
     let mut aprendizados_saida: Vec<AprendizadoExtraido> = Vec::new();
     let mut llm_usada = String::from("kernel-deterministico");
 
-    if let Ok(resp) = chamar_llm_geral(state, &prompt, &proj.pasta, true, false, gasto_ciclo).await
+    if let Ok(resp) = chamar_llm_geral(
+        state,
+        Some(&proj.id),
+        &prompt,
+        &proj.pasta,
+        UsoNucleo::Otimizacao,
+        gasto_ciclo,
+    )
+    .await
     {
         tokens_gastos = resp.tokens;
         llm_usada = resp.chave_modelo;
@@ -591,13 +686,20 @@ pub(crate) async fn otimizar_projeto_autonomo(
 }
 
 /// Serializa resumo enxuto de todos os contextos/projetos para o script `.lua`.
-pub(crate) async fn montar_snapshot_contextos(state: &WebState) -> serde_json::Value {
+pub(crate) async fn montar_snapshot_contextos(
+    state: &WebState,
+    projeto_id: Option<&str>,
+) -> serde_json::Value {
     let est = estacao(state);
     let e = est.estado.lock().await;
     let mut projetos = Vec::new();
     let mut chats = Vec::new();
 
-    for p in &e.projetos {
+    for p in e
+        .projetos
+        .iter()
+        .filter(|p| projeto_id.is_none_or(|id| p.id == id))
+    {
         let msgs = e.mensagens.iter().filter(|m| m.projeto == p.id).count();
         let item = serde_json::json!({
             "id": p.id,
@@ -605,6 +707,10 @@ pub(crate) async fn montar_snapshot_contextos(state: &WebState) -> serde_json::V
             "pasta": p.pasta,
             "memoria": p.memoria,
             "eh_chat": eh_conversa(p),
+            "ativo": p.nucleo.ativo,
+            "aguardando": !p.nucleo.aguardando_confirmacao.is_empty(),
+            "objetivo_inicial": p.objetivo_inicial,
+            "llm_ativa": p.nucleo.llm_ativa.as_ref().map(|m| m.chave.clone()).unwrap_or_default(),
             "mensagens": msgs,
             "agentes": p.agentes.len(),
             "unificado_de": p.unificado_de,
@@ -619,7 +725,296 @@ pub(crate) async fn montar_snapshot_contextos(state: &WebState) -> serde_json::V
     serde_json::json!({
         "projetos": projetos,
         "chats": chats,
-        "total_relatorios": e.kernel_relatorios.len(),
-        "total_trocas_llm": e.llm_trocas.len(),
+        "total_relatorios": e.kernel_relatorios.iter().filter(|r| projeto_id.is_none_or(|id| r.projeto_id == id)).count(),
+        "total_trocas_llm": projeto_id.and_then(|id| e.projeto(id)).map_or(e.llm_trocas.len(), |p| p.llm_trocas.len()),
     })
+}
+
+/// Responde interativamente ao usuário no chat de um projeto usando o Núcleo `.lua` + LLM do projeto,
+/// executando ações autônomas diretamente na pasta do projeto quando aplicável.
+pub(crate) async fn responder_no_projeto(
+    state: Arc<WebState>,
+    est: Arc<super::estado::Estacao>,
+    projeto_id: String,
+    canal: String,
+    msg_id: String,
+    texto_usuario: String,
+    tarefa: Option<String>,
+) {
+    let (proj_opt, historico, contexto_global) = {
+        let e = est.estado.lock().await;
+        let p = e.projeto(&projeto_id).cloned();
+        let msgs: Vec<String> = e
+            .mensagens
+            .iter()
+            .rev()
+            .filter(|m| m.projeto == projeto_id && m.id != msg_id && !m.texto.trim().is_empty())
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| {
+                let quem = match m.autor.as_str() {
+                    "voce" => "Usuário",
+                    "nucleo" | "sistema" => "Núcleo",
+                    other => other,
+                };
+                format!(
+                    "[{quem}]: {}",
+                    m.texto.chars().take(600).collect::<String>()
+                )
+            })
+            .collect();
+        (p, msgs, e.contexto_global.clone())
+    };
+
+    let Some(proj) = proj_opt else {
+        let _ = est
+            .mudar(|e| {
+                if let Some(m) = e.mensagem_mut(&msg_id) {
+                    m.estado = "erro".into();
+                    m.texto = "Projeto não encontrado.".into();
+                }
+                Ok(())
+            })
+            .await;
+        return;
+    };
+
+    let tarefa = tarefa.or_else(|| proj.nucleo.tarefa_aguardando.clone());
+    let diag = detectar_repeticoes_projeto(&state, &projeto_id).await;
+    let candidatos = diag
+        .as_ref()
+        .map(|d| d.arquivos_candidatos.clone())
+        .unwrap_or_default();
+    let (pasta_expandida, contexto_codigo) = coletar_contexto_pasta(&proj.pasta, &candidatos);
+    let resumo_diag = diag
+        .as_ref()
+        .map(|d| format!("{} (score={})", d.resumo, d.score))
+        .unwrap_or_default();
+
+    let objetivo = if proj.objetivo_inicial.trim().is_empty() {
+        texto_usuario.clone()
+    } else {
+        proj.objetivo_inicial.clone()
+    };
+
+    let pendencia = if proj.nucleo.aguardando_confirmacao.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nConfirmação anterior pendente: {}\n",
+            proj.nucleo.aguardando_confirmacao
+        )
+    };
+
+    let prompt = format!(
+        "Você é a LLM Núcleo autônoma embutida do projeto '{}'. Não existem subagentes neste projeto: \
+         você analisa o projeto, conversa diretamente com o usuário e executa as soluções por conta própria.\n\
+         Diretriz / primeira mensagem do projeto: {}\n\
+         Contexto global: {}\n\
+         Contexto do projeto: {}\n{}\
+         Diagnóstico atual do projeto: {}\n\
+         Trechos da pasta do projeto:\n{}\n\
+         Histórico recente do chat:\n{}\n\
+         Nova mensagem do usuário: {}\n\n\
+         Regras:\n\
+         - Se já puder resolver ou melhorar algo concreto com segurança, faça agora via `acoes`.\n\
+         - Se precisar confirmar uma escolha importante ou ambígua antes de mudar algo grande, pergunte de forma breve e objetiva em `confirmacao` e explique em `resposta`.\n\
+         - Responda preferencialmente em JSON válido no formato:\n\
+         {{\"resposta\":\"Sua resposta clara em pt-BR ao usuário\",\"confirmacao\":\"\",\"acoes\":[{{\"arquivo\":\"caminho/relativo\",\"buscar\":\"trecho exato\",\"substituir\":\"novo trecho\",\"criar\":\"\",\"motivo\":\"por quê\"}}],\"aprendizados\":[{{\"categoria\":\"concepts\",\"titulo\":\"Aprendizado\",\"conteudo\":\"Resumo\"}}]}}",
+        proj.nome,
+        objetivo,
+        contexto_global.chars().take(600).collect::<String>(),
+        proj.contexto.chars().take(800).collect::<String>(),
+        pendencia,
+        resumo_diag,
+        contexto_codigo,
+        historico.join("\n"),
+        texto_usuario
+    );
+
+    let mut gasto_ciclo = 0u64;
+    let chamada = chamar_llm_geral(
+        &state,
+        Some(&projeto_id),
+        &prompt,
+        &proj.pasta,
+        UsoNucleo::Conversa(&msg_id),
+        &mut gasto_ciclo,
+    );
+    let parada = || {
+        super::processo::paradas()
+            .lock()
+            .is_ok_and(|mut p| p.remove(&msg_id))
+    };
+    let aguardar_parada = async {
+        while !parada() {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    };
+    let resposta = tokio::select! {
+        biased;
+        () = aguardar_parada => Err("Parado pelo operador.".into()),
+        res = chamada => res,
+    };
+    if est.estado.lock().await.projeto(&projeto_id).is_none() {
+        return;
+    }
+    match resposta {
+        Ok(resp) => {
+            let mut texto_final = resp.texto.trim().to_owned();
+            let mut confirmacao_nova = String::new();
+            let mut arquivos_alterados = Vec::new();
+            let mut aprendizados = Vec::new();
+
+            if let Some(json) = extrair_json_bruto(&resp.texto)
+                && let Ok(plano) = serde_json::from_value::<PlanoOtimizacaoLlm>(json)
+            {
+                if !plano.resposta.trim().is_empty() {
+                    texto_final = plano.resposta.trim().to_owned();
+                } else if !plano.resumo.trim().is_empty() {
+                    texto_final = plano.resumo.trim().to_owned();
+                }
+                confirmacao_nova = plano.confirmacao.trim().to_owned();
+                if confirmacao_nova.is_empty()
+                    && let Some(raiz) = &pasta_expandida
+                {
+                    arquivos_alterados = aplicar_edicoes_confinadas(raiz, &plano.acoes);
+                }
+                aprendizados = plano.aprendizados;
+            }
+
+            if !confirmacao_nova.is_empty() && !texto_final.contains(&confirmacao_nova) {
+                texto_final.push_str(&format!("\n\n**Confirmação:** {confirmacao_nova}"));
+            }
+            if !arquivos_alterados.is_empty() {
+                texto_final.push_str(&format!(
+                    "\n\n**Arquivos atualizados diretamente pelo Núcleo:** `{}`",
+                    arquivos_alterados.join("`, `")
+                ));
+            }
+            if texto_final.is_empty() {
+                texto_final = "Análise concluída pelo Núcleo do projeto.".into();
+            }
+
+            let escopo = if proj.memoria.trim().is_empty() {
+                format!("default/{}", slugificar(&proj.nome))
+            } else {
+                proj.memoria.clone()
+            };
+            let mut titulos_aprs = Vec::new();
+            for ap in &aprendizados {
+                let cat = match ap.categoria.trim() {
+                    "decisions" | "gotchas" | "_rules" | "concepts" => ap.categoria.trim(),
+                    _ => "concepts",
+                };
+                titulos_aprs.push(ap.titulo.clone());
+                let _ = registrar_pagina_wiki(
+                    &state,
+                    &escopo,
+                    &format!("{cat}/{}.md", slugificar(&ap.titulo)),
+                    &ap.titulo,
+                    cat.trim_end_matches('s'),
+                    &ap.conteudo,
+                    std::slice::from_ref(&proj.nome),
+                )
+                .await;
+            }
+
+            let ts = agora();
+            let _ = est
+                .mudar(|e| {
+                    if let Some(m) = e.mensagem_mut(&msg_id) {
+                        m.estado = if confirmacao_nova.is_empty() {
+                            "ok"
+                        } else {
+                            "aguardando_confirmacao"
+                        }
+                        .into();
+                        m.canal = canal.clone();
+                        m.texto = texto_final.clone();
+                        m.em = ts;
+                    }
+                    if !arquivos_alterados.is_empty() {
+                        let rid = e.novo_id("rel");
+                        e.kernel_relatorios.insert(
+                            0,
+                            RelatorioKernel {
+                                id: rid,
+                                tipo: "otimizacao".into(),
+                                projeto_id: projeto_id.clone(),
+                                projeto_nome: proj.nome.clone(),
+                                escopo: escopo.clone(),
+                                titulo: format!("Ação autônoma em {}", proj.nome),
+                                resumo: texto_final.chars().take(280).collect(),
+                                detalhes_md: texto_final.clone(),
+                                arquivos_alterados: arquivos_alterados.clone(),
+                                aprendizados: titulos_aprs,
+                                llm_utilizada: resp.chave_modelo.clone(),
+                                tokens_gastos: resp.tokens,
+                                em: ts,
+                            },
+                        );
+                        e.kernel_relatorios.truncate(80);
+                    }
+                    if let Some(t) = e
+                        .tarefas
+                        .iter_mut()
+                        .find(|t| Some(&t.id) == tarefa.as_ref() && t.projeto == projeto_id)
+                    {
+                        t.status = if confirmacao_nova.is_empty() {
+                            "concluida"
+                        } else {
+                            "aguardando_confirmacao"
+                        }
+                        .into();
+                        t.progresso = if confirmacao_nova.is_empty() {
+                            "Concluída pelo núcleo."
+                        } else {
+                            "Aguardando confirmação no chat."
+                        }
+                        .into();
+                        t.resultado.clone_from(&texto_final);
+                        t.atualizado = ts;
+                    }
+                    if let Some(p) = e.projetos.iter_mut().find(|p| p.id == projeto_id) {
+                        p.nucleo.tarefa_aguardando = if confirmacao_nova.is_empty() {
+                            None
+                        } else {
+                            tarefa
+                        };
+                        if !arquivos_alterados.is_empty() {
+                            p.ultima_otimizacao_em = ts;
+                        }
+                        p.nucleo.aguardando_confirmacao = confirmacao_nova;
+                        p.nucleo.ultimo_resumo = texto_final.chars().take(180).collect();
+                    }
+                    Ok(())
+                })
+                .await;
+        }
+        Err(err) => {
+            let _ = est
+                .mudar(|e| {
+                    if let Some(m) = e.mensagem_mut(&msg_id) {
+                        m.estado = "erro".into();
+                        m.texto = format!("Núcleo do projeto indisponível: {err}");
+                        m.em = agora();
+                    }
+                    if let Some(t) = e
+                        .tarefas
+                        .iter_mut()
+                        .find(|t| Some(&t.id) == tarefa.as_ref() && t.status == "executando")
+                    {
+                        t.status = "erro".into();
+                        t.progresso = "Falha no núcleo do projeto.".into();
+                        t.resultado = err;
+                        t.atualizado = agora();
+                    }
+                    Ok(())
+                })
+                .await;
+        }
+    }
 }

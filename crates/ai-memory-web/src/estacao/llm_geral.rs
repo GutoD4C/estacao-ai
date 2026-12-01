@@ -1,11 +1,12 @@
-//! Seleção, orçamento, avaliação contínua e auto-substituição da LLM Geral.
+//! Seleção, orçamento, avaliação contínua e auto-substituição da LLM Geral e por projeto.
 //!
-//! A LLM Geral é o cérebro executivo do núcleo `.lua`: escolhe a LLM mais
-//! capaz dentre os provedores e CLIs autenticados, acompanha qualidade de
-//! mesclagem semântica/latência/erros, respeita o teto de orçamento e se
-//! auto-substitui quando outro candidato entrega resultado superior.
+//! Cada projeto mantém sua própria LLM núcleo autônoma (`Projeto.nucleo`) e o
+//! kernel global (`Estado.kernel_config`) coordena a unificação entre projetos.
+//! Ambos compartilham os mesmos provedores API e CLIs autenticadas, avaliam
+//! qualidade/latência/erros, respeitam o teto de orçamento e realizam
+//! auto-substituição quando outro candidato entrega resultado superior.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,39 @@ pub(crate) struct RespostaLlmGeral {
 fn hoje_iso() -> String {
     let ts = jiff::Timestamp::now();
     ts.strftime("%Y-%m-%d").to_string()
+}
+
+pub(crate) fn alvo_ref<'a>(
+    estado: &'a Estado,
+    projeto_id: Option<&str>,
+) -> (&'a KernelConfig, &'a HashMap<String, MetricaModeloLlm>) {
+    if let Some(pid) = projeto_id.filter(|s| !s.trim().is_empty())
+        && let Some(p) = estado.projeto(pid)
+    {
+        return (&p.nucleo, &p.llm_metricas);
+    }
+    (&estado.kernel_config, &estado.llm_metricas)
+}
+
+pub(crate) fn alvo_mut<'a>(
+    estado: &'a mut Estado,
+    projeto_id: Option<&str>,
+) -> (
+    &'a mut KernelConfig,
+    &'a mut HashMap<String, MetricaModeloLlm>,
+    &'a mut Vec<TrocaLlmGeral>,
+) {
+    if let Some(pid) = projeto_id.filter(|s| !s.trim().is_empty())
+        && let Some(idx) = estado.projetos.iter().position(|p| p.id == pid)
+    {
+        let p = &mut estado.projetos[idx];
+        return (&mut p.nucleo, &mut p.llm_metricas, &mut p.llm_trocas);
+    }
+    (
+        &mut estado.kernel_config,
+        &mut estado.llm_metricas,
+        &mut estado.llm_trocas,
+    )
 }
 
 /// Garante que o contador diário de tokens reinicie quando mudar o dia UTC.
@@ -91,14 +125,13 @@ pub(crate) fn pontuacao_capacidade(fornecedor: &str, modelo: &str, origem: &str)
     } else if f.contains("openai") || f.contains("codex") {
         base += 0.01;
     }
-    // Providers nativos por API costumam ser mais rápidos e previsíveis em JSON estrito.
     if origem == "api" {
         base += 0.01;
     }
     base.clamp(0.1, 1.0)
 }
 
-/// Score composto de escolha da LLM Geral, ponderando desempenho real em mesclagem.
+/// Score composto de escolha da LLM, ponderando desempenho real em mesclagem/execução.
 /// Modelos ainda não testados recebem fator conservador (`0.88`) para não
 /// desbancarem modelos já validados sem antes comprovarem qualidade em benchmark.
 pub(crate) fn calcular_score_composto(capacidade: f32, m: &MetricaModeloLlm) -> f32 {
@@ -173,6 +206,7 @@ pub(crate) fn coletar_providers_api(
 pub(crate) async fn listar_candidatos_llm(
     state: &WebState,
     estado: &Estado,
+    projeto_id: Option<&str>,
     incluir_catalogo_cli: bool,
 ) -> Vec<CandidatoLlm> {
     let mut modelos: Vec<ModeloLlmGeral> = coletar_providers_api(state)
@@ -192,7 +226,24 @@ pub(crate) async fn listar_candidatos_llm(
             {
                 continue;
             }
-            for opt in p.modelos.iter().take(4) {
+            // A CLI produz o plano. Somente o núcleo deve efetivar suas edições.
+            let comando = match p.fornecedor {
+                "claude" => {
+                    r#"claude -p --tools "" --strict-mcp-config --model {modelo} --output-format json"#
+                }
+                "codex" => {
+                    "codex exec --ephemeral --ignore-user-config --sandbox read-only --skip-git-repo-check -m {modelo} -"
+                }
+                "antigravity-cli" => {
+                    r#"agy --mode plan --sandbox --disable-slash-commands --model {modelo} --output-format json -p "$(cat)""#
+                }
+                "opencode" => r#"opencode run --agent plan -m {modelo} "$(cat)""#,
+                "gemini" => r#"gemini --approval-mode plan -m {modelo} -p "$(cat)""#,
+                "pi" => r#"pi -p --no-tools --no-extensions --model {modelo} "$(cat)""#,
+                "ollama" => p.comando,
+                _ => continue,
+            };
+            for opt in &p.modelos {
                 let chave = format!("cli:{}:{}", p.fornecedor, opt.id);
                 if chaves.insert(chave.clone()) {
                     modelos.push(ModeloLlmGeral {
@@ -201,33 +252,15 @@ pub(crate) async fn listar_candidatos_llm(
                         fornecedor: p.fornecedor.to_owned(),
                         modelo: opt.id.clone(),
                         rotulo: format!("{} · {}", p.rotulo, opt.nome),
-                        comando: p.comando.to_owned(),
+                        comando: comando.to_owned(),
                     });
                 }
             }
         }
     }
 
-    // Inclui também agentes cadastrados manualmente no computador quando tiverem comando pronto.
-    for ag in &estado.agentes {
-        if ag.comando.trim().is_empty() || ag.modelo.trim().is_empty() {
-            continue;
-        }
-        let chave = format!("cli:{}:{}", ag.fornecedor, ag.modelo);
-        if chaves.insert(chave.clone()) {
-            modelos.push(ModeloLlmGeral {
-                chave,
-                origem: "cli".into(),
-                fornecedor: ag.fornecedor.clone(),
-                modelo: ag.modelo.clone(),
-                rotulo: format!("{} · {}", ag.nome, ag.modelo),
-                comando: ag.comando.clone(),
-            });
-        }
-    }
-
-    let ativa_chave = estado
-        .kernel_config
+    let (cfg, metricas_alvo) = alvo_ref(estado, projeto_id);
+    let ativa_chave = cfg
         .llm_ativa
         .as_ref()
         .map(|m| m.chave.as_str())
@@ -237,11 +270,7 @@ pub(crate) async fn listar_candidatos_llm(
         .into_iter()
         .map(|m| {
             let cap = pontuacao_capacidade(&m.fornecedor, &m.modelo, &m.origem);
-            let met = estado
-                .llm_metricas
-                .get(&m.chave)
-                .cloned()
-                .unwrap_or_default();
+            let met = metricas_alvo.get(&m.chave).cloned().unwrap_or_default();
             let score = calcular_score_composto(cap, &met);
             let ativo = m.chave == ativa_chave;
             CandidatoLlm {
@@ -263,18 +292,20 @@ pub(crate) async fn listar_candidatos_llm(
     candidatos
 }
 
-/// Garante uma LLM Geral selecionada e realiza auto-substituição se houver melhor candidata.
+/// Garante uma LLM selecionada (global ou do projeto) e realiza auto-substituição se houver melhor candidata.
 pub(crate) fn selecionar_ou_substituir_melhor(
     estado: &mut Estado,
+    projeto_id: Option<&str>,
     candidatos: &[CandidatoLlm],
     motivo_preferido: Option<&str>,
 ) -> Option<TrocaLlmGeral> {
     let melhor = candidatos.first()?;
-
-    let atual = estado.kernel_config.llm_ativa.clone();
+    let id_troca = estado.novo_id("tr");
+    let (cfg, _metricas, trocas) = alvo_mut(estado, projeto_id);
+    let atual = cfg.llm_ativa.clone();
     match atual {
         None => {
-            estado.kernel_config.llm_ativa = Some(melhor.modelo.clone());
+            cfg.llm_ativa = Some(melhor.modelo.clone());
             None
         }
         Some(ant) if ant.chave == melhor.modelo.chave => None,
@@ -309,7 +340,7 @@ pub(crate) fn selecionar_ou_substituir_melhor(
             });
 
             let troca = TrocaLlmGeral {
-                id: estado.novo_id("tr"),
+                id: id_troca,
                 em: agora(),
                 anterior: ant.chave,
                 nova: melhor.modelo.chave.clone(),
@@ -317,9 +348,9 @@ pub(crate) fn selecionar_ou_substituir_melhor(
                 score_anterior: score_ant,
                 score_nova: melhor.score_composto,
             };
-            estado.kernel_config.llm_ativa = Some(melhor.modelo.clone());
-            estado.llm_trocas.insert(0, troca.clone());
-            estado.llm_trocas.truncate(50);
+            cfg.llm_ativa = Some(melhor.modelo.clone());
+            trocas.insert(0, troca.clone());
+            trocas.truncate(50);
             Some(troca)
         }
     }
@@ -377,26 +408,33 @@ pub(crate) fn extrair_json_bruto(texto: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(&texto[inicio..=fim]).ok()
 }
 
+/// Amostra de desempenho coletada em uma chamada de modelo.
+pub(crate) struct AmostraDesempenho {
+    pub ok: bool,
+    pub latencia_ms: u64,
+    pub qualidade: f32,
+    pub nota_mesclagem: Option<f32>,
+    pub tokens: u64,
+}
+
 pub(crate) fn registrar_desempenho_modelo(
     estado: &mut Estado,
+    projeto_id: Option<&str>,
     chave: &str,
-    ok: bool,
-    latencia_ms: u64,
-    qualidade: f32,
-    nota_mesclagem: Option<f32>,
-    tokens: u64,
+    amostra: AmostraDesempenho,
 ) {
-    normalizar_dia_orcamento(&mut estado.kernel_config);
-    estado.kernel_config.tokens_hoje = estado.kernel_config.tokens_hoje.saturating_add(tokens);
+    let (cfg, metricas, _) = alvo_mut(estado, projeto_id);
+    normalizar_dia_orcamento(cfg);
+    cfg.tokens_hoje = cfg.tokens_hoje.saturating_add(amostra.tokens);
 
-    let m = estado.llm_metricas.entry(chave.to_owned()).or_default();
-    if ok {
+    let m = metricas.entry(chave.to_owned()).or_default();
+    if amostra.ok {
         m.chamadas_ok += 1;
         let n = m.chamadas_ok;
-        m.latencia_media_ms = ((m.latencia_media_ms * (n - 1)) + latencia_ms) / n;
+        m.latencia_media_ms = ((m.latencia_media_ms * (n - 1)) + amostra.latencia_ms) / n;
         m.qualidade_media =
-            ((m.qualidade_media * (n - 1) as f32) + qualidade.clamp(0.0, 1.0)) / n as f32;
-        if let Some(nm) = nota_mesclagem {
+            ((m.qualidade_media * (n - 1) as f32) + amostra.qualidade.clamp(0.0, 1.0)) / n as f32;
+        if let Some(nm) = amostra.nota_mesclagem {
             let prev = if m.nota_mesclagem > 0.0 {
                 m.nota_mesclagem
             } else {
@@ -407,11 +445,11 @@ pub(crate) fn registrar_desempenho_modelo(
     } else {
         m.chamadas_erro += 1;
         m.qualidade_media = (m.qualidade_media * 0.7).clamp(0.0, 1.0);
-        if nota_mesclagem.is_some() {
+        if amostra.nota_mesclagem.is_some() {
             m.nota_mesclagem = (m.nota_mesclagem * 0.7).clamp(0.0, 1.0);
         }
     }
-    m.tokens_totais = m.tokens_totais.saturating_add(tokens);
+    m.tokens_totais = m.tokens_totais.saturating_add(amostra.tokens);
     m.ultima_avaliacao_em = agora();
 }
 
@@ -421,6 +459,7 @@ async fn executar_modelo_bruto(
     prompt: &str,
     pasta_trabalho: &str,
     max_tokens: u32,
+    registro: Option<(&str, &str)>,
 ) -> Result<(String, u64, u64), String> {
     let inicio = Instant::now();
     if modelo.origem == "api" {
@@ -443,7 +482,7 @@ async fn executar_modelo_bruto(
     }
 
     let agente = Agente {
-        id: "llm-geral".into(),
+        id: "nucleo".into(),
         nome: "LLM Geral".into(),
         fornecedor: modelo.fornecedor.clone(),
         modelo: modelo.modelo.clone(),
@@ -455,7 +494,7 @@ async fn executar_modelo_bruto(
         &agente,
         pasta_trabalho,
         prompt,
-        None,
+        registro,
         Some(Duration::from_secs(180)),
     )
     .await?;
@@ -467,24 +506,23 @@ async fn executar_modelo_bruto(
     Ok((saida.texto, tokens, ms))
 }
 
-/// Calibra os modelos disponíveis e realiza auto-substituição se outro candidato entregar melhor.
+/// Calibra os modelos disponíveis (global ou do projeto) e realiza auto-substituição quando necessário.
 pub(crate) async fn calibrar_e_auto_substituir(
     state: &WebState,
+    projeto_id: Option<&str>,
     forcar_benchmark: bool,
     gasto_ciclo: &mut u64,
 ) -> ResultadoCalibracao {
     let est = estacao(state);
     let mut estado_snap = {
         let mut g = est.estado.lock().await;
-        normalizar_dia_orcamento(&mut g.kernel_config);
+        normalizar_dia_orcamento(alvo_mut(&mut g, projeto_id).0);
         g.clone()
     };
 
-    let candidatos_ini = listar_candidatos_llm(state, &estado_snap, true).await;
-    let (esgotado, saldo) = saldo_orcamento(&estado_snap.kernel_config, *gasto_ciclo);
+    let candidatos_ini = listar_candidatos_llm(state, &estado_snap, projeto_id, true).await;
+    let (esgotado, saldo) = saldo_orcamento(alvo_ref(&estado_snap, projeto_id).0, *gasto_ciclo);
 
-    // Se solicitado benchmark e houver ao menos 2 candidatos + saldo mínimo, avalia mesclagem rápida.
-    // Prioriza provedores API configurados em `ai-memory-llm` (sem subprocessos externos quando disponíveis).
     if forcar_benchmark && !esgotado && saldo >= 512 && candidatos_ini.len() >= 2 {
         let prompt_bench = "Responda APENAS JSON válido no formato {\"nome_canonico\":\"Transporte AIPF\",\"resumo\":\"Consolidação de rotas e fretes\",\"confianca\":0.95} unificando: ['Chat frete AIPF', 'Transporte AIPF rotas', 'Projeto transporte AIPF'].";
         let apis: Vec<&CandidatoLlm> = candidatos_ini
@@ -498,7 +536,7 @@ pub(crate) async fn calibrar_e_auto_substituir(
         };
         let mut resultados: Vec<(String, f32, u64, u64, bool)> = Vec::new();
         for cand in alvo_bench {
-            match executar_modelo_bruto(state, &cand.modelo, prompt_bench, "", 256).await {
+            match executar_modelo_bruto(state, &cand.modelo, prompt_bench, "", 256, None).await {
                 Ok((txt, tok, ms)) => {
                     *gasto_ciclo = gasto_ciclo.saturating_add(tok);
                     let q = avaliar_qualidade_resposta(&txt, true);
@@ -511,8 +549,22 @@ pub(crate) async fn calibrar_e_auto_substituir(
         }
         let _ = est
             .mudar(|e| {
+                if projeto_id.is_some_and(|id| e.projeto(id).is_none()) {
+                    return Err("Projeto inexistente.".into());
+                }
                 for (chave, q, ms, tok, ok) in &resultados {
-                    registrar_desempenho_modelo(e, chave, *ok, *ms, *q, Some(*q), *tok);
+                    registrar_desempenho_modelo(
+                        e,
+                        projeto_id,
+                        chave,
+                        AmostraDesempenho {
+                            ok: *ok,
+                            latencia_ms: *ms,
+                            qualidade: *q,
+                            nota_mesclagem: Some(*q),
+                            tokens: *tok,
+                        },
+                    );
                 }
                 Ok(())
             })
@@ -520,20 +572,28 @@ pub(crate) async fn calibrar_e_auto_substituir(
         estado_snap = est.estado.lock().await.clone();
     }
 
-    let candidatos_fin = listar_candidatos_llm(state, &estado_snap, true).await;
+    let candidatos_fin = listar_candidatos_llm(state, &estado_snap, projeto_id, true).await;
     let troca = est
         .mudar(|e| {
-            normalizar_dia_orcamento(&mut e.kernel_config);
-            Ok(selecionar_ou_substituir_melhor(e, &candidatos_fin, None))
+            if projeto_id.is_some_and(|id| e.projeto(id).is_none()) {
+                return Err("Projeto inexistente.".into());
+            }
+            normalizar_dia_orcamento(alvo_mut(e, projeto_id).0);
+            Ok(selecionar_ou_substituir_melhor(
+                e,
+                projeto_id,
+                &candidatos_fin,
+                None,
+            ))
         })
         .await
         .ok()
         .flatten();
 
     let estado_final = est.estado.lock().await.clone();
-    let candidatos_finais = listar_candidatos_llm(state, &estado_final, true).await;
-    let llm_ativa = estado_final
-        .kernel_config
+    let candidatos_finais = listar_candidatos_llm(state, &estado_final, projeto_id, true).await;
+    let llm_ativa = alvo_ref(&estado_final, projeto_id)
+        .0
         .llm_ativa
         .as_ref()
         .map(|m| m.chave.clone())
@@ -548,35 +608,50 @@ pub(crate) async fn calibrar_e_auto_substituir(
     }
 }
 
-/// Executa a LLM Geral ativa (com fallback e auto-substituição automática em caso de falha/baixa qualidade).
+/// Executa a LLM ativa (global ou do projeto) com fallback e auto-substituição automática.
+pub(crate) enum UsoNucleo<'a> {
+    Conversa(&'a str),
+    Otimizacao,
+    Unificacao,
+}
+
 pub(crate) async fn chamar_llm_geral(
     state: &WebState,
+    projeto_id: Option<&str>,
     prompt: &str,
     pasta_trabalho: &str,
-    espera_json: bool,
-    nota_como_mesclagem: bool,
+    uso: UsoNucleo<'_>,
     gasto_ciclo: &mut u64,
 ) -> Result<RespostaLlmGeral, String> {
+    let registro = match uso {
+        UsoNucleo::Conversa(msg) => projeto_id.map(|p| (msg, p)),
+        _ => None,
+    };
+    let espera_json = !matches!(uso, UsoNucleo::Conversa(_));
+    let nota_como_mesclagem = matches!(uso, UsoNucleo::Unificacao);
     let est = estacao(state);
     let snapshot = {
         let mut g = est.estado.lock().await;
-        normalizar_dia_orcamento(&mut g.kernel_config);
+        if projeto_id.is_some_and(|id| g.projeto(id).is_none()) {
+            return Err("Projeto inexistente.".into());
+        }
+        normalizar_dia_orcamento(alvo_mut(&mut g, projeto_id).0);
         g.clone()
     };
 
-    let (esgotado, saldo) = saldo_orcamento(&snapshot.kernel_config, *gasto_ciclo);
+    let cfg_ref = alvo_ref(&snapshot, projeto_id).0;
+    let (esgotado, saldo) = saldo_orcamento(cfg_ref, *gasto_ciclo);
     if esgotado || saldo < 128 {
         return Err("Orçamento de tokens do núcleo autônomo atingido.".into());
     }
 
-    let candidatos = listar_candidatos_llm(state, &snapshot, true).await;
+    let candidatos = listar_candidatos_llm(state, &snapshot, projeto_id, true).await;
     if candidatos.is_empty() {
         return Err("Nenhuma LLM autenticada encontrada no servidor ou nas CLIs locais.".into());
     }
 
-    // Ordena começando pela LLM ativa (se elegível) e depois pelos melhores reservas.
     let mut fila: Vec<ModeloLlmGeral> = Vec::with_capacity(candidatos.len());
-    if let Some(ativa) = &snapshot.kernel_config.llm_ativa
+    if let Some(ativa) = &cfg_ref.llm_ativa
         && let Some(c) = candidatos.iter().find(|c| c.modelo.chave == ativa.chave)
     {
         fila.push(c.modelo.clone());
@@ -592,39 +667,44 @@ pub(crate) async fn chamar_llm_geral(
     let mut ultimo_erro = String::new();
 
     for (idx, modelo) in fila.iter().take(3).enumerate() {
-        match executar_modelo_bruto(state, modelo, prompt, pasta_trabalho, max_tok).await {
+        match executar_modelo_bruto(state, modelo, prompt, pasta_trabalho, max_tok, registro).await
+        {
             Ok((texto, tokens, latencia_ms)) => {
                 *gasto_ciclo = gasto_ciclo.saturating_add(tokens);
                 let q = avaliar_qualidade_resposta(&texto, espera_json);
                 let nm = nota_como_mesclagem.then_some(q);
                 let _ = est
                     .mudar(|e| {
+                        if projeto_id.is_some_and(|id| e.projeto(id).is_none()) { return Err("Projeto inexistente.".into()); }
                         registrar_desempenho_modelo(
                             e,
+                            projeto_id,
                             &modelo.chave,
-                            q >= 0.45,
-                            latencia_ms,
-                            q,
-                            nm,
-                            tokens,
+                            AmostraDesempenho {
+                                ok: q >= 0.45,
+                                latencia_ms,
+                                qualidade: q,
+                                nota_mesclagem: nm,
+                                tokens,
+                            },
                         );
                         if idx > 0 && q >= 0.55 {
                             let motivo = format!(
                                 "Auto-substituição após falha/baixa entrega de '{}'; '{}' entregou qualidade {:.2}.",
                                 primeiro_chave, modelo.chave, q
                             );
-                            let anterior_score = e
-                                .llm_metricas
+                            let id_tr = e.novo_id("tr");
+                            let (cfg, met_map, trocas) = alvo_mut(e, projeto_id);
+                            let anterior_score = met_map
                                 .get(&primeiro_chave)
                                 .map(|m| calcular_score_composto(0.8, m))
                                 .unwrap_or(0.0);
-                            let nova_score = e
-                                .llm_metricas
+                            let nova_score = met_map
                                 .get(&modelo.chave)
                                 .map(|m| calcular_score_composto(0.8, m))
                                 .unwrap_or(q);
                             let tr = TrocaLlmGeral {
-                                id: e.novo_id("tr"),
+                                id: id_tr,
                                 em: agora(),
                                 anterior: primeiro_chave.clone(),
                                 nova: modelo.chave.clone(),
@@ -632,20 +712,21 @@ pub(crate) async fn chamar_llm_geral(
                                 score_anterior: anterior_score,
                                 score_nova: nova_score,
                             };
-                            e.kernel_config.llm_ativa = Some(modelo.clone());
-                            e.llm_trocas.insert(0, tr);
-                            e.llm_trocas.truncate(50);
+                            cfg.llm_ativa = Some(modelo.clone());
+                            trocas.insert(0, tr);
+                            trocas.truncate(50);
                         } else {
+                            let met_snap = alvo_ref(e, projeto_id).1.clone();
                             let mut cands = candidatos.clone();
                             for c in &mut cands {
-                                if let Some(m) = e.llm_metricas.get(&c.modelo.chave) {
+                                if let Some(m) = met_snap.get(&c.modelo.chave) {
                                     c.metricas = m.clone();
                                     c.score_composto =
                                         calcular_score_composto(c.capacidade_base, m);
                                 }
                             }
                             cands.sort_by(|a, b| b.score_composto.total_cmp(&a.score_composto));
-                            let _ = selecionar_ou_substituir_melhor(e, &cands, None);
+                            let _ = selecionar_ou_substituir_melhor(e, projeto_id, &cands, None);
                         }
                         Ok(())
                     })
@@ -666,14 +747,20 @@ pub(crate) async fn chamar_llm_geral(
             Err(err) => {
                 let _ = est
                     .mudar(|e| {
+                        if projeto_id.is_some_and(|id| e.projeto(id).is_none()) {
+                            return Err("Projeto inexistente.".into());
+                        }
                         registrar_desempenho_modelo(
                             e,
+                            projeto_id,
                             &modelo.chave,
-                            false,
-                            30_000,
-                            0.0,
-                            nota_como_mesclagem.then_some(0.0),
-                            0,
+                            AmostraDesempenho {
+                                ok: false,
+                                latencia_ms: 30_000,
+                                qualidade: 0.0,
+                                nota_mesclagem: nota_como_mesclagem.then_some(0.0),
+                                tokens: 0,
+                            },
                         );
                         Ok(())
                     })

@@ -1795,6 +1795,14 @@ impl ai_memory_llm::LlmProvider for MockLlmKernel {
                 }]
             })
             .to_string()
+        } else if prompt.contains("Nova mensagem do usuário:") {
+            let confirmar = prompt.contains("Nova mensagem do usuário: Organizar scripts");
+            serde_json::json!({
+                "resposta": "O núcleo analisou o projeto.",
+                "confirmacao": if confirmar { "Posso criar o plano?" } else { "" },
+                "acoes": [{"arquivo":"plano.txt","criar":"Plano de entrega"}]
+            })
+            .to_string()
         } else if prompt.contains("Proponha otimizações concretas") {
             let _ = &self.pasta_target;
             serde_json::json!({
@@ -1887,6 +1895,17 @@ async fn kernel_lua_unifica_projetos_otimiza_repeticoes_e_auto_substitui_llm() {
     // Cria 3 chats fragmentados sobre "transporte aipf" (um com a pasta do código)
     super::estado::estacao(&state)
         .mudar(|e| {
+            e.ferramentas_desativadas = [
+                "codex",
+                "claude",
+                "antigravity-cli",
+                "gemini",
+                "opencode",
+                "pi",
+                "ollama",
+            ]
+            .map(String::from)
+            .to_vec();
             e.kernel_config.llm_ativa = Some(super::estado::ModeloLlmGeral {
                 chave: "api:openai:gpt-4o-mini".into(),
                 origem: "api".into(),
@@ -2036,9 +2055,118 @@ async fn kernel_lua_sandbox_bloqueia_io_e_protege_traversal_de_arquivo() {
     .await
     .unwrap();
     let mut gasto = 0u64;
-    let erro_orc = super::llm_geral::chamar_llm_geral(&state, "oi", "", false, false, &mut gasto)
-        .await
-        .err()
-        .unwrap();
+    let erro_orc = super::llm_geral::chamar_llm_geral(
+        &state,
+        None,
+        "oi",
+        "",
+        super::llm_geral::UsoNucleo::Otimizacao,
+        &mut gasto,
+    )
+    .await
+    .err()
+    .unwrap();
     assert!(erro_orc.contains("Orçamento"));
+}
+
+#[tokio::test]
+async fn nucleo_respeita_o_projeto_a_primeira_mensagem_e_a_confirmacao() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ai_memory_store::Store::open(tmp.path()).unwrap();
+    let wiki = ai_memory_wiki::Wiki::new(tmp.path(), store.writer.clone()).unwrap();
+    let state = Arc::new(crate::WebState::new(store.reader.clone(), wiki));
+    state.attach_llm_providers(ai_memory_llm::LlmProviders {
+        default: Some(Arc::new(MockLlmKernel {
+            nome: "mock",
+            modelo: "opus",
+            falhar: false,
+            pasta_target: None,
+        })),
+        overrides: Default::default(),
+    });
+    let est = super::estado::estacao(&state);
+    let pasta = tmp.path().join("repo");
+    std::fs::create_dir(&pasta).unwrap();
+    est.mudar(|e| {
+        e.ferramentas_desativadas = [
+            "codex",
+            "claude",
+            "antigravity-cli",
+            "gemini",
+            "opencode",
+            "pi",
+            "ollama",
+        ]
+        .map(String::from)
+        .to_vec();
+        e.projetos.push(Projeto {
+            id: "solo".into(),
+            nome: "Solo".into(),
+            pasta: pasta.display().to_string(),
+            ..Default::default()
+        });
+        e.projetos.push(Projeto {
+            id: "outro".into(),
+            nome: "Outro".into(),
+            ..Default::default()
+        });
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let script = est.dir.join("projetos/solo/kernel.lua");
+    ai_memory_wiki::write_atomic(&script, br#"function kernel_ciclo()
+        return {projetos = estacao.listar_contextos().projetos, pode_unificar = estacao.unificar_projetos ~= nil}
+    end"#).unwrap();
+    let resultado = super::kernel_lua::executar_ciclo_kernel(
+        Arc::clone(&state),
+        super::kernel_lua::OpcoesCicloKernel {
+            projeto_id: "solo".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(resultado["pode_unificar"], false);
+    assert_eq!(resultado["projetos"].as_array().unwrap().len(), 1);
+    assert_eq!(resultado["projetos"][0]["id"], "solo");
+    for (texto, status) in [
+        ("Organizar scripts de entrega", "aguardando_confirmacao"),
+        ("Sim, crie o plano", "ok"),
+    ] {
+        super::execucao::enviar(
+            &state,
+            Arc::clone(&est),
+            "solo".into(),
+            "nucleo".into(),
+            texto.into(),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if est
+                    .estado
+                    .lock()
+                    .await
+                    .mensagens
+                    .last()
+                    .is_some_and(|m| m.estado != "pensando")
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let e = est.estado.lock().await;
+        let p = e.projeto("solo").unwrap();
+        assert_eq!(p.objetivo_inicial, "Organizar scripts de entrega");
+        assert_eq!(e.mensagens.last().unwrap().estado, status);
+        assert_eq!(pasta.join("plano.txt").exists(), status == "ok");
+        assert_eq!(e.projeto("outro").unwrap().nucleo.tokens_hoje, 0);
+        assert_eq!(e.kernel_config.tokens_hoje, 0);
+    }
 }

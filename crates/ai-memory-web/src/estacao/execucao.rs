@@ -953,9 +953,65 @@ pub(super) async fn enviar(
         }
     }
     let memoria = Arc::new(memoria_do_projeto(state, &est, &projeto).await);
-    let execucoes = est
+    enum RotaEnvio {
+        Agentes(Vec<Execucao>),
+        NucleoProjeto { canal: String, msg_id: String },
+    }
+    let rota = est
         .mudar(|e| {
-            let p = e.projeto(&projeto).cloned().ok_or("Projeto inexistente.")?;
+            let p_idx = e
+                .projetos
+                .iter()
+                .position(|p| p.id == projeto)
+                .ok_or("Projeto inexistente.")?;
+            let usar_nucleo = {
+                let p = &e.projetos[p_idx];
+                !eh_conversa(p) && matches!(canal.as_str(), "nucleo" | "geral")
+            };
+            if usar_nucleo
+                && e.mensagens
+                    .iter()
+                    .any(|m| m.projeto == projeto && m.autor == "nucleo" && m.estado == "pensando")
+            {
+                return Err("Aguarde a resposta do núcleo deste projeto.".into());
+            }
+            let id_user = e.novo_id("m");
+            e.mensagens.push(Mensagem {
+                id: id_user,
+                projeto: projeto.clone(),
+                canal: canal.clone(),
+                autor: "voce".into(),
+                texto: texto.clone(),
+                em: agora(),
+                estado: "ok".into(),
+            });
+            if usar_nucleo {
+                if e.projetos[p_idx].objetivo_inicial.trim().is_empty() {
+                    e.projetos[p_idx].objetivo_inicial = texto.clone();
+                }
+                let id_resp = e.novo_id("m");
+                let canal_resp = if canal == "nucleo" {
+                    "nucleo".to_owned()
+                } else {
+                    "geral".to_owned()
+                };
+                e.mensagens.push(Mensagem {
+                    id: id_resp.clone(),
+                    projeto: projeto.clone(),
+                    canal: canal_resp.clone(),
+                    autor: "nucleo".into(),
+                    texto: String::new(),
+                    em: agora(),
+                    estado: "pensando".into(),
+                });
+                e.podar_mensagens(&projeto);
+                return Ok(RotaEnvio::NucleoProjeto {
+                    canal: canal_resp,
+                    msg_id: id_resp,
+                });
+            }
+
+            let p = e.projetos[p_idx].clone();
             let mut destinos = if canal == "geral" {
                 destinos_chat_geral(&p, &equipe_do_projeto(e, &p), &texto)
             } else {
@@ -964,16 +1020,6 @@ pub(super) async fn enviar(
                 }
                 e.agente(&canal).cloned().into_iter().collect()
             };
-            let id = e.novo_id("m");
-            e.mensagens.push(Mensagem {
-                id,
-                projeto: projeto.clone(),
-                canal: canal.clone(),
-                autor: "voce".into(),
-                texto: texto.clone(),
-                em: agora(),
-                estado: "ok".into(),
-            });
             // Agenda apenas o primeiro agente agora; os seguintes só montam o prompt e raciocinam
             // depois que o anterior concluir, vendo todo o contexto atualizado até a sua vez.
             let fila: Vec<Execucao> = if let Some(primeiro) = destinos.first().cloned() {
@@ -993,11 +1039,21 @@ pub(super) async fn enviar(
                 Vec::new()
             };
             e.podar_mensagens(&projeto);
-            Ok(fila)
+            Ok(RotaEnvio::Agentes(fila))
         })
         .await?;
-    for ex in execucoes {
-        tokio::spawn(rodar(est.clone(), ex));
+    match rota {
+        RotaEnvio::Agentes(execucoes) => {
+            for ex in execucoes {
+                tokio::spawn(rodar(est.clone(), ex));
+            }
+        }
+        RotaEnvio::NucleoProjeto { canal, msg_id } => {
+            let st = Arc::new(state.clone());
+            tokio::spawn(super::kernel_autonomo::responder_no_projeto(
+                st, est, projeto, canal, msg_id, texto, None,
+            ));
+        }
     }
     Ok(())
 }
@@ -1197,7 +1253,7 @@ pub(super) async fn iniciar_debate(
 }
 
 pub(super) async fn executar_tarefa(
-    state: &WebState,
+    state: &Arc<WebState>,
     est: Arc<Estacao>,
     tarefa: String,
 ) -> Result<(), String> {
@@ -1210,7 +1266,15 @@ pub(super) async fn executar_tarefa(
             .ok_or("Tarefa inexistente.")?
     };
     let memoria = Arc::new(memoria_do_projeto(state, &est, &projeto).await);
-    let ex = est
+    enum PlanoTarefa {
+        Agente(Box<Execucao>),
+        Nucleo {
+            projeto_id: String,
+            mensagem_id: String,
+            prompt_usuario: String,
+        },
+    }
+    let plano = est
         .mudar(|e| {
             let t = e
                 .tarefas
@@ -1221,15 +1285,52 @@ pub(super) async fn executar_tarefa(
             if t.status == "executando" {
                 return Err("A tarefa já está em execução.".into());
             }
+            let p = e
+                .projeto(&t.projeto)
+                .cloned()
+                .ok_or("Projeto inexistente.")?;
+            if !eh_conversa(&p) {
+                if !p.nucleo.aguardando_confirmacao.is_empty()
+                    || e.mensagens
+                        .iter()
+                        .any(|m| m.projeto == p.id && m.autor == "nucleo" && m.estado == "pensando")
+                {
+                    return Err(
+                        "Aguarde o núcleo ou responda à confirmação pendente no chat.".into(),
+                    );
+                }
+                let id = e.novo_id("m");
+                let prompt_usuario = if t.descricao.trim().is_empty() {
+                    format!("Execute a tarefa: {}", t.titulo)
+                } else {
+                    format!("Execute a tarefa: {}\n{}", t.titulo, t.descricao)
+                };
+                e.mensagens.push(Mensagem {
+                    id: id.clone(),
+                    projeto: p.id.clone(),
+                    canal: "nucleo".into(),
+                    autor: "nucleo".into(),
+                    texto: format!("Núcleo .lua executando \"{}\"…", t.titulo),
+                    em: agora(),
+                    estado: "pensando".into(),
+                });
+                if let Some(tt) = e.tarefas.iter_mut().find(|x| x.id == tarefa) {
+                    tt.status = "executando".into();
+                    tt.progresso = "Núcleo .lua executando esta tarefa…".into();
+                    tt.atualizado = agora();
+                }
+                e.podar_mensagens(&p.id);
+                return Ok(PlanoTarefa::Nucleo {
+                    projeto_id: p.id,
+                    mensagem_id: id,
+                    prompt_usuario,
+                });
+            }
             let agente_id = t
                 .agente
                 .clone()
                 .ok_or("Arraste um modelo para a tarefa antes.")?;
             let agente = e.agente(&agente_id).cloned().ok_or("Modelo inexistente.")?;
-            let p = e
-                .projeto(&t.projeto)
-                .cloned()
-                .ok_or("Projeto inexistente.")?;
             if !agente_online_no_projeto(e, &p, &agente) {
                 return Err(format!(
                     "{} está hibernando (zzz) porque seu operador está offline nesta sala.",
@@ -1254,28 +1355,49 @@ pub(super) async fn executar_tarefa(
                 tt.atualizado = agora();
             }
             e.podar_mensagens(&p.id);
-            Ok(Execucao {
-                agente,
-                pasta: p.pasta,
-                prompt,
-                mensagem: id,
-                canal: canal_interno,
-                tarefa: Some(tarefa.clone()),
-                memoria,
-                trabalho: None,
-                debate: None,
-                eh_avaliacao: false,
-                sequencia: Vec::new(),
-            }
-            .com_trabalho(Trabalho {
-                objetivo: format!("{}\n{}", t.titulo, t.descricao),
-                etapa: "Execute a tarefa do quadro.".into(),
-                corrigir_formato: false,
-                coordenador: None,
-            }))
+            Ok(PlanoTarefa::Agente(Box::new(
+                Execucao {
+                    agente,
+                    pasta: p.pasta,
+                    prompt,
+                    mensagem: id,
+                    canal: canal_interno,
+                    tarefa: Some(tarefa.clone()),
+                    memoria,
+                    trabalho: None,
+                    debate: None,
+                    eh_avaliacao: false,
+                    sequencia: Vec::new(),
+                }
+                .com_trabalho(Trabalho {
+                    objetivo: format!("{}\n{}", t.titulo, t.descricao),
+                    etapa: "Execute a tarefa do quadro.".into(),
+                    corrigir_formato: false,
+                    coordenador: None,
+                }),
+            )))
         })
         .await?;
-    tokio::spawn(rodar(est, ex));
+    match plano {
+        PlanoTarefa::Agente(ex) => {
+            tokio::spawn(rodar(est, *ex));
+        }
+        PlanoTarefa::Nucleo {
+            projeto_id,
+            mensagem_id,
+            prompt_usuario,
+        } => {
+            tokio::spawn(super::kernel_autonomo::responder_no_projeto(
+                Arc::clone(state),
+                est,
+                projeto_id,
+                "nucleo".into(),
+                mensagem_id,
+                prompt_usuario,
+                Some(tarefa),
+            ));
+        }
+    }
     Ok(())
 }
 

@@ -234,12 +234,7 @@ pub(super) fn grupo_do_agente(a: &Agente) -> &'static str {
 }
 
 pub(super) fn agente_pertence_a_projeto(a: &Agente, p: &Projeto) -> bool {
-    let eh_chat = eh_conversa(p);
-    if eh_chat {
-        grupo_do_agente(a) == "chat"
-    } else {
-        grupo_do_agente(a) == "projetos"
-    }
+    eh_conversa(p) && grupo_do_agente(a) == "chat"
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -352,6 +347,18 @@ pub(crate) struct Projeto {
     /// Carimbo Unix da última otimização autônoma aplicada pelo núcleo `.lua`.
     #[serde(default)]
     pub ultima_otimizacao_em: i64,
+    /// Primeira mensagem/diretriz do usuário dentro do projeto para guiar ações contínuas.
+    #[serde(default)]
+    pub objetivo_inicial: String,
+    /// Núcleo `.lua` e LLM dedicada deste projeto.
+    #[serde(default)]
+    pub nucleo: KernelConfig,
+    /// Desempenho de modelos avaliados especificamente neste projeto.
+    #[serde(default)]
+    pub llm_metricas: HashMap<String, MetricaModeloLlm>,
+    /// Histórico de auto-substituições de LLM neste projeto.
+    #[serde(default)]
+    pub llm_trocas: Vec<TrocaLlmGeral>,
 }
 
 pub(crate) fn eh_conversa(p: &Projeto) -> bool {
@@ -508,6 +515,11 @@ pub(crate) struct KernelConfig {
     pub ultimo_ciclo_em: i64,
     #[serde(default)]
     pub ultimo_resumo: String,
+    /// Pergunta/confirmação pendente feita pela LLM do projeto ao usuário (se houver).
+    #[serde(default)]
+    pub aguardando_confirmacao: String,
+    #[serde(default)]
+    pub tarefa_aguardando: Option<String>,
 }
 
 fn bool_true() -> bool {
@@ -538,6 +550,8 @@ impl Default for KernelConfig {
             llm_ativa: None,
             ultimo_ciclo_em: 0,
             ultimo_resumo: String::new(),
+            aguardando_confirmacao: String::new(),
+            tarefa_aguardando: None,
         }
     }
 }
@@ -774,6 +788,21 @@ impl Estacao {
             }),
             Err(_) => Estado::default(),
         };
+        for p in &mut estado.projetos {
+            if !eh_conversa(p) {
+                p.agentes.clear();
+                if p.objetivo_inicial.is_empty()
+                    && let Some(m) = estado.mensagens.iter().find(|m| {
+                        m.projeto == p.id && m.autor == "voce" && !m.texto.trim().is_empty()
+                    })
+                {
+                    p.objetivo_inicial.clone_from(&m.texto);
+                }
+                for t in estado.tarefas.iter_mut().filter(|t| t.projeto == p.id) {
+                    t.agente = None;
+                }
+            }
+        }
         estado.marcar_interrompidas();
         estado.garantir_permissoes_projetos();
         estado.limpar_referencias_orfas();

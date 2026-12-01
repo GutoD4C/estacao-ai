@@ -12,9 +12,8 @@ Na aba **Projetos** aparecem todos os projetos configurados na Estação-ai **e*
 Em **Projetos → + Novo projeto**:
 1. Nome e descrição.
 2. **Pasta onde os modelos trabalham** — normalmente o repositório do projeto. As CLIs rodam nessa pasta, então os hooks de memória registram tudo no projeto certo.
-3. **Modelos / aplicações de IA designados** — escolha quais [[Agentes|Modelos de IA]] participam da equipe.
-4. **Memória ligada** — o escopo `workspace/projeto` da memória (ver [[Contextos e memória]]).
-5. **Contexto do projeto** — diretrizes e instruções técnicas que serão consideradas por todos os modelos do projeto.
+3. **Memória ligada** — o escopo `workspace/projeto` da memória (ver [[Contextos e memória]]).
+4. **Contexto do projeto** — diretrizes técnicas para a LLM do núcleo. Depois de salvar, envie a primeira mensagem no chat para definir o objetivo.
 
 ## Evitar fragmentação de projetos na memória
 - Crie um arquivo `.estacao-ai.toml` na raiz de cada repositório ativo (`estacao-ai project init`) com `workspace` e `project` fixos.
@@ -22,10 +21,8 @@ Em **Projetos → + Novo projeto**:
 - Se algum projeto antigo ficou dividido ou acumulou pastas temporárias, organize com `estacao-ai merge-project`, `estacao-ai rename-project` e `estacao-ai purge-project`.
 
 ## Workspace 2D de alta performance
-O ambiente de projetos é estritamente 2D (sem renderização 3D, garantindo agilidade e baixo uso de memória e CPU). A interface se organiza em:
+Na coluna esquerda, abra **Núcleo .lua** para consultar o modelo ativo, o orçamento de tokens e os relatórios. O script personalizado fica em `estacao/projetos/<id>/kernel.lua` no diretório de dados. Restaurar o padrão faz o projeto voltar a usar o script embutido.
 
-- **Esquerda (Equipe & Status)**: lista os agentes do projeto, indicando seu estado ao vivo (`online`, `executando`, `ocioso` ou `hibernando/zzz` caso seu proprietário esteja offline em projetos compartilhados).
-- **Centro (Chat do Pensador e Terminais)**:
-  - **Pensador como porta-voz exclusivo**: no chat principal, apenas o **Pensador** fala e interage diretamente com você. Ele analisa seus pedidos, planeja a execução técnica e delega tarefas específicas para os outros agentes especialistas (Desenvolvedor, Testador, QA, etc.).
-  - **Multi-Terminal integrado**: abas independentes de terminal (`+ Terminal`) com histórico próprio, persistência de diretório (`cwd`), suporte a comandos de navegação (`cd pasta && cargo test`) e modo de tela dividida (`⊞ Dividir`) para visualização lado a lado.
-- **Direita (Painel Lateral TAREFAS)**: lista dinâmica de tarefas com acompanhamento em tempo real do que está sendo executado, status (*pendente*, *executando*, *concluída* ou *erro*), botão de criação (`+ Nova tarefa`), reatribuição e logs completos de cada entrega.
+No centro, converse com o núcleo e responda às perguntas de confirmação. A aba de terminal mantém o diretório e o histórico de cada sessão e permite dividir a tela.
+
+Na coluna **TAREFAS**, clique em **+ Nova tarefa** para informar o título e a descrição. Clique em **Executar com Núcleo** e acompanhe o andamento e o resultado no cartão.

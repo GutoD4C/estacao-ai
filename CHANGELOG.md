@@ -8,6 +8,17 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.1] — 2026-11-30
+
+### Changed
+
+- **Núcleo `.lua` + LLM dedicada por projeto (sem agentes em Projetos)** ([`estado.rs`](crates/ai-memory-web/src/estacao/estado.rs), [`llm_geral.rs`](crates/ai-memory-web/src/estacao/llm_geral.rs), [`kernel_lua.rs`](crates/ai-memory-web/src/estacao/kernel_lua.rs), [`kernel.lua`](crates/ai-memory-web/src/estacao/lua/kernel.lua), [`kernel_autonomo.rs`](crates/ai-memory-web/src/estacao/kernel_autonomo.rs), [`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs), [`estacao.js`](crates/ai-memory-web/static/estacao.js)): cada projeto agora possui seu próprio `kernel.lua` isolado (`projetos/<id>/kernel.lua`), seleção e auto-substituição independente de LLM, orçamento de tokens próprio e memória da 1ª mensagem enviada (`objetivo_inicial`), interagindo diretamente com o usuário (incluindo pedidos de confirmação quando aplicável) e agindo de forma autônoma sobre a pasta e tarefas do projeto sem designação de agentes (agentes permanecem apenas na aba **Chat**).
+
+### Fixed
+
+- **Detecção das LLMs autenticadas no painel do Núcleo `.lua`** ([`estacao.js`](crates/ai-memory-web/static/estacao.js)): decodificada corretamente a resposta JSON (`r.json()`) e incluídos os cabeçalhos CSRF/sessão em `/estacao/api/kernel`, `/estacao/api/kernel/config` e `/estacao/api/kernel/executar`, exibindo imediatamente todos os provedores e CLIs autenticados detectados na máquina.
+- **Aplicação automática de atualizações no Linux** ([`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs), [`package-deb.sh`](scripts/package-deb.sh)): `aplicar_deb_linux` agora atualiza também `~/.local/lib/estacao-ai/estacao-ai` além de `~/.local/bin/estacao-ai`, verifica se `estacao-ai.service` está ativo para o mesmo executável (ou agenda `app --no-open` direto pelo novo binário quando roda em modo standalone) e solicita o desligamento cooperativo (`request_shutdown()`); o `.deb` também fixa `/usr/bin/estacao-ai app` no atalho de desktop para evitar conflito com binários antigos em `~/.local/bin`.
+
 ## [1.8.0] — 2026-11-30
 
 ### Added

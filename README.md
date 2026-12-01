@@ -6,7 +6,7 @@
 
 A Estação I.A reúne suas ferramentas de inteligência artificial em um **painel web local que abre em uma guia normal do seu navegador** (Google Chrome, Edge, Firefox) rodando diretamente com as CLIs instaladas no seu computador (como **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **OpenCode**, **Pi**, **Ollama** e agentes customizados).
 
-**Release mais recente · 1.8.0**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.0/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.0/estacao-ai_1.8.0_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.0)
+**Release mais recente · 1.8.1**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/estacao-ai_1.8.1_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.1)
 
 ![Agentes reunidos no Chalé 3D da Estação I.A](docs/images/modelo-001/chale.png)
 
@@ -14,8 +14,8 @@ A Estação I.A reúne suas ferramentas de inteligência artificial em um **pain
 
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
-| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.0/estacao-ai_1.8.0_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.0_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
-| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.0/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.0/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
+| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.1](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/estacao-ai_1.8.1_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.1_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
+| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.1](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
 
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 
@@ -28,9 +28,9 @@ Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.
 | Módulo | Para que serve | Onde acessar no painel |
 | --- | --- | --- |
 | **Chats e Chalé 3D** | Conversar e debater ideias com vários modelos ao mesmo tempo, em lista 2D ou dentro do Chalé 3D. | Menu **Chats** |
-| **Projetos 2D** | Executar entregas reais em repositórios com Pensador, quadro de tarefas, equipe especialista e multi-terminal. | Menu **Projetos** |
+| **Projetos 2D** | Trabalhar na pasta do projeto com um núcleo Lua, uma LLM própria, um quadro de tarefas e terminais. | Menu **Projetos** |
 | **Memória dos Projetos** | Guardar decisões, regras, sessões e conhecimento contínuo em Markdown + SQLite; exportar, importar, verificar e excluir. | Menu **Projetos** → **Memórias dos Projetos** |
-| **Modelos de IA** | Detectar CLIs instaladas na máquina, testar conectividade e montar equipes separadas para Chat e Projetos. | Menu **Modelos de IA** |
+| **Modelos de IA** | Detectar CLIs instaladas na máquina, configurar os **Núcleos `.lua`** por projeto e montar agentes para o **Chat**. | Menu **Modelos de IA** |
 | **Consumo e uso** | Acompanhar atividade local e métricas de uso informadas pelos provedores instalados. | Menu **Consumo** |
 | **Identidade e Salas Nostr** | Autenticar o acesso local e conectar contatos (`npub`) para colaborar em salas e projetos compartilhados. | Tela de login / botão **Conta Nostr** e **Convites** |
 
@@ -75,14 +75,14 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 ![Painel de Modelos de IA com detecção de CLIs e equipes separadas](docs/images/modelo-001/modelos.png)
 
-**Para que serve:** centraliza as ferramentas de IA já instaladas no computador sem precisar configurar chaves de API duplicadas manualmente e permite montar equipes distintas para **Projetos** (trabalho em código/arquivos) e **Chat** (conversas e debates).
+**Para que serve:** centraliza as ferramentas de IA já instaladas no computador sem precisar configurar chaves de API duplicadas manualmente, exibe os **Núcleos `.lua`** e LLMs dedicadas de cada projeto e permite montar os agentes da aba **Chat** (conversas e debates).
 
 **Como utilizar:**
 
 1. Acesse **Modelos de IA** no menu lateral. A Estação verifica automaticamente o sistema (`claude`, `codex`, `gemini`, `agy`, `opencode`, `pi`, `ollama`).
 2. Se acabou de instalar uma CLI (como o Codex CLI no Windows), clique em **Atualizar catálogo** para reescanear caminhos padrão do sistema e arquivos de cache locais.
-3. Use **Auto-configurar equipe** para montar rapidamente os papéis de Projetos ou Chat, ou clique em **+ Adicionar modelo** para cadastrar uma CLI, modelo específico e papel na equipe. Quando disponível no catálogo do Codex, o Chat usa `gpt-6-luna` com esforço baixo.
-4. Use **Testar** no cartão de qualquer agente para validar a resposta ao vivo antes de colocá-lo em um projeto.
+3. Use **Configurar automático (Chat)** para montar rapidamente os papéis de diálogo ou clique em **+ Adicionar agente (Chat)** para cadastrar uma CLI e modelo específico. Para configurar o núcleo autônomo global ou de um projeto, clique em **⚙ Núcleo .lua**.
+4. Use **Testar** no cartão de qualquer agente para validar a resposta ao vivo antes de colocá-lo em uma sala de Chat.
 
 ---
 
@@ -102,7 +102,7 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 ---
 
-### 4. Projetos 2D, Pensador, Tarefas e Multi-Terminal
+### 4. Projetos 2D, núcleo Lua, tarefas e terminais
 
 ![Workspace de projeto com equipe, chat do Pensador e quadro de tarefas](docs/images/modelo-001/projeto.png)
 
@@ -110,8 +110,8 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 **Como utilizar:**
 
-1. Em **Projetos**, clique em **+ Novo projeto** (ou ative uma memória existente), defina a **pasta local** do projeto, vincule a **memória** e selecione até **10 agentes** pessoais.
-2. No workspace do projeto, o **Pensador** coordena a conversa principal, analisa o objetivo e delega tarefas no painel lateral **TAREFAS** (*pendente*, *executando*, *concluída*) para especialistas como Desenvolvedor, Arquiteto, Designer UI/UX, Testador, QA/Segurança, DevOps, Analista de Dados, Revisor de Código, Produto, Documentador e Publicador.
+1. Em **Projetos**, clique em **+ Novo projeto**, escolha a pasta local e vincule o escopo de memória. A primeira mensagem que você enviar define o objetivo do projeto.
+2. Em **Núcleo .lua**, consulte a LLM ativa, o orçamento e os relatórios. Use o chat para responder às confirmações e o quadro **TAREFAS** para acompanhar o resultado de cada execução.
 3. Use o **Multi-Terminal** na parte inferior para abrir várias abas (`+ Terminal`), manter diretório de trabalho (`cwd`) independente por aba com suporte a `cd` simples/composto e ativar **`⊞ Dividir`** para trabalhar com dois terminais lado a lado.
 4. Clique em **◈ Contexto global** na tela de Projetos para definir instruções compartilhadas com todos os projetos e chats.
 
