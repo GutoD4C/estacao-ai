@@ -1039,6 +1039,8 @@ pub(crate) struct GraphSvgNode {
     pub color: &'static str,
     /// Node category label (Projeto, Chat, Agente, Tarefa, Memória, etc.).
     pub kind: &'static str,
+    /// Logical cluster / project group for structured layouts.
+    pub group: String,
 }
 
 /// One SVG line between two graph nodes.

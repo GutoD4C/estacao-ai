@@ -1,13 +1,17 @@
-// Visualizador neural interativo do Grafo de Conhecimento (inspirado no Obsidian).
-// Lê os nós e sinapses autorizados do SVG SSR (#estacao-grafo-svg) e renderiza um
-// canvas HiDPI com física force-directed, zoom/pan, foco por vizinhança, busca,
-// filtros de categoria, inspetor lateral e modo expandido em tela cheia.
+// Visualizador neural interativo e estruturado do Grafo de Conhecimento.
+// Lê os nós, grupos e sinapses autorizados do SVG SSR (#estacao-grafo-svg) e renderiza
+// um canvas HiDPI com 3 modos de organização (Clusters por Projeto, Neural e Hierarquia),
+// filtro inteligente de ruído (Essencial vs Tudo), filtro por projeto, zoom/pan,
+// detecção de colisão rótulo↔nó, inspetor lateral e modo expandido em tela cheia.
 
 (function () {
   const svg = document.getElementById("estacao-grafo-svg");
   const container = document.getElementById("estacao-grafo-container");
   const mount = document.getElementById("estacao-grafo-neural");
   if (!svg || !container || !mount) return;
+
+  const EPHEMERAL_KINDS = new Set(["Prompt", "Sessão", "Atividade", "Handoff"]);
+  const HUB_KINDS = new Set(["Projeto", "Chat", "Memória", "Agente"]);
 
   function safeHref(raw) {
     if (typeof raw !== "string") return "#";
@@ -30,6 +34,7 @@
     const href = safeHref(g.getAttribute("data-href") || "#");
     const color = g.getAttribute("data-color") || "#3b82f6";
     const kind = g.getAttribute("data-kind") || "Nó";
+    const group = (g.getAttribute("data-group") || "").trim();
     return {
       idx: Number.isFinite(idx) ? idx : pos,
       label,
@@ -37,10 +42,15 @@
       href,
       color,
       kind,
+      group,
+      isEphemeral: EPHEMERAL_KINDS.has(kind),
+      isHub: HUB_KINDS.has(kind),
       degree: 0,
       neighbors: new Set(),
       x: 0,
       y: 0,
+      anchorX: 0,
+      anchorY: 0,
       vx: 0,
       vy: 0,
       fx: null,
@@ -81,24 +91,57 @@
   injectStyles();
 
   const kindsOrder = [];
-  const kindsSet = new Set();
+  const kindCounts = new Map();
+  const kindsMap = new Map();
   for (const n of rawNodes) {
-    if (!kindsSet.has(n.kind)) {
-      kindsSet.add(n.kind);
+    kindCounts.set(n.kind, (kindCounts.get(n.kind) || 0) + 1);
+    if (!kindsMap.has(n.kind)) {
+      kindsMap.set(n.kind, n.color);
       kindsOrder.push({ kind: n.kind, color: n.color });
     }
   }
 
+  const groupNodesMap = new Map();
+  for (const n of rawNodes) {
+    if (!n.group) continue;
+    if (!groupNodesMap.has(n.group)) groupNodesMap.set(n.group, []);
+    groupNodesMap.get(n.group).push(n);
+  }
+  const clustersList = Array.from(groupNodesMap.entries())
+    .map(([name, nodes]) => ({
+      name,
+      nodes,
+      durableCount: nodes.filter((n) => !n.isEphemeral).length,
+      cx: 0,
+      cy: 0,
+      radius: 100,
+    }))
+    .sort((a, b) => b.durableCount - a.durableCount || b.nodes.length - a.nodes.length || a.name.localeCompare(b.name));
+
+  const essentialTotal = rawNodes.filter((n) => !n.isEphemeral).length;
+  const ephemeralTotal = rawNodes.length - essentialTotal;
+  const startEssentialOnly = rawNodes.length > 40 && essentialTotal >= 8 && ephemeralTotal >= 4;
+  const defaultLayout = clustersList.length >= 2 ? "clusters" : "neural";
+
+  const initialKinds = new Set(
+    kindsOrder
+      .map((k) => k.kind)
+      .filter((k) => !startEssentialOnly || !EPHEMERAL_KINDS.has(k))
+  );
+
   const state = {
+    layoutMode: defaultLayout, // "clusters" | "neural" | "hierarchy"
+    essentialOnly: startEssentialOnly,
+    selectedGroup: "",
     expanded: false,
     paused: false,
     showAllLabels: false,
     settingsOpen: false,
-    repulsion: 5200,
-    linkDist: 130,
+    repulsion: 6400,
+    linkDist: 140,
     nodeScale: 1.0,
     query: "",
-    activeKinds: new Set(kindsOrder.map((k) => k.kind)),
+    activeKinds: initialKinds,
     hoverIdx: null,
     selectedIdx: null,
     camX: 0,
@@ -118,31 +161,203 @@
     width: 800,
     height: 520,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
+    hierarchyCols: [],
   };
 
-  function seedLayout(spread) {
-    const groups = new Map();
-    kindsOrder.forEach((k, gi) => groups.set(k.kind, gi));
-    const totalGroups = Math.max(1, kindsOrder.length);
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    const sorted = rawNodes.slice().sort((a, b) => b.degree - a.degree || a.idx - b.idx);
-    sorted.forEach((node, rank) => {
-      const gi = groups.get(node.kind) || 0;
-      const clusterAngle = (gi / totalGroups) * Math.PI * 2;
-      const clusterR = totalGroups > 1 ? spread * 0.24 : 0;
-      const cx = Math.cos(clusterAngle) * clusterR;
-      const cy = Math.sin(clusterAngle) * clusterR;
-      const localR = (28 + Math.sqrt(rank + 1) * (spread * 0.14)) * (node.degree > 2 ? 0.65 : 1.0);
-      const theta = rank * goldenAngle + gi * 0.7;
-      node.x = cx + Math.cos(theta) * localR;
-      node.y = cy + Math.sin(theta) * localR;
-      node.vx = 0;
-      node.vy = 0;
+  function isNodeActiveByCategory(node) {
+    return state.activeKinds.has(node.kind);
+  }
+
+  function isNodeInSelectedGroup(node) {
+    if (!state.selectedGroup) return true;
+    if (node.group === state.selectedGroup) return true;
+    // Inclui pontes diretas (ex.: Agente ou página conectada ao projeto selecionado)
+    for (const nbIdx of node.neighbors) {
+      const nb = nodeByIdx.get(nbIdx);
+      if (nb && nb.group === state.selectedGroup && isNodeActiveByCategory(nb)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isNodeVisible(node) {
+    return isNodeActiveByCategory(node) && isNodeInSelectedGroup(node);
+  }
+
+  function matchesQuery(node) {
+    if (!state.query) return true;
+    return (
+      node.label.toLowerCase().includes(state.query) ||
+      node.tooltip.toLowerCase().includes(state.query) ||
+      node.group.toLowerCase().includes(state.query)
+    );
+  }
+
+  function computeClusterLayout(spreadFactor) {
+    const activeClusters = clustersList.filter((c) => c.nodes.some(isNodeVisible));
+    const sharedNodes = rawNodes.filter((n) => !n.group && isNodeVisible(n));
+    const hiddenNodes = rawNodes.filter((n) => !isNodeVisible(n));
+    const scale = spreadFactor || 1.0;
+
+    if (!activeClusters.length) {
+      // Fallback circular se não houver clusters com nome
+      const vis = rawNodes.filter(isNodeVisible);
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      vis.forEach((n, i) => {
+        const r = (45 + Math.sqrt(i + 1) * 44) * scale;
+        const th = i * goldenAngle;
+        n.anchorX = Math.cos(th) * r;
+        n.anchorY = Math.sin(th) * r;
+        n.x = n.anchorX;
+        n.y = n.anchorY;
+        n.vx = 0;
+        n.vy = 0;
+      });
+      state.hierarchyCols = [];
+      state.energy = 1.0;
+      return;
+    }
+
+    const cols = Math.max(1, Math.ceil(Math.sqrt(activeClusters.length * 1.35)));
+    const rows = Math.ceil(activeClusters.length / cols);
+
+    // Estima o raio de cada ilha pelo número de nós visíveis dentro dela
+    for (const cl of activeClusters) {
+      const visInCl = cl.nodes.filter(isNodeVisible);
+      cl.radius = Math.max(92, 68 + Math.sqrt(Math.max(1, visInCl.length)) * 34) * scale;
+    }
+    const maxR = activeClusters.reduce((acc, c) => Math.max(acc, c.radius), 110);
+    const cellW = Math.max(330 * scale, maxR * 2.45);
+    const cellH = Math.max(290 * scale, maxR * 2.25);
+
+    const gridW = (cols - 1) * cellW;
+    const gridH = (rows - 1) * cellH;
+
+    activeClusters.forEach((cl, ci) => {
+      const col = ci % cols;
+      const row = Math.floor(ci / cols);
+      // Deslocamento sutil em linhas alternadas para evitar linhas rígidas sobrepostas
+      const stagger = row % 2 === 1 && cols > 2 ? cellW * 0.14 : 0;
+      cl.cx = col * cellW - gridW / 2 + stagger;
+      cl.cy = row * cellH - gridH / 2;
+
+      const visInCl = cl.nodes.filter(isNodeVisible);
+      const hubs = visInCl.filter((n) => n.kind === "Projeto" || n.kind === "Chat" || n.kind === "Memória");
+      const durable = visInCl.filter((n) => !hubs.includes(n) && !n.isEphemeral);
+      const ephemeral = visInCl.filter((n) => !hubs.includes(n) && n.isEphemeral);
+
+      hubs.forEach((n, hi) => {
+        if (hubs.length === 1) {
+          n.anchorX = cl.cx;
+          n.anchorY = cl.cy;
+        } else {
+          const ang = (hi / hubs.length) * Math.PI * 2 - Math.PI / 2;
+          const r = 28 * scale;
+          n.anchorX = cl.cx + Math.cos(ang) * r;
+          n.anchorY = cl.cy + Math.sin(ang) * r;
+        }
+      });
+
+      const innerR = Math.max(66, Math.min(118, 48 + durable.length * 9)) * scale;
+      durable.forEach((n, di) => {
+        const ang = (di / Math.max(1, durable.length)) * Math.PI * 2 - Math.PI / 2;
+        n.anchorX = cl.cx + Math.cos(ang) * innerR;
+        n.anchorY = cl.cy + Math.sin(ang) * innerR;
+      });
+
+      const outerR = innerR + (ephemeral.length > 0 ? 54 * scale : 0);
+      ephemeral.forEach((n, ei) => {
+        const ang = (ei / Math.max(1, ephemeral.length)) * Math.PI * 2 + 0.35;
+        n.anchorX = cl.cx + Math.cos(ang) * outerR;
+        n.anchorY = cl.cy + Math.sin(ang) * outerR;
+      });
+
+      for (const n of visInCl) {
+        n.x = n.anchorX;
+        n.y = n.anchorY;
+        n.vx = 0;
+        n.vy = 0;
+      }
     });
+
+    // Posiciona hubs compartilhados (Agentes) em uma ponte superior limpa
+    if (sharedNodes.length) {
+      const topY = -gridH / 2 - maxR - 115 * scale;
+      const spacing = Math.min(220, Math.max(120, (cols * cellW) / Math.max(2, sharedNodes.length)));
+      const span = (sharedNodes.length - 1) * spacing;
+      sharedNodes.forEach((n, i) => {
+        n.anchorX = i * spacing - span / 2;
+        n.anchorY = topY + (i % 2 === 1 ? -28 : 0);
+        n.x = n.anchorX;
+        n.y = n.anchorY;
+        n.vx = 0;
+        n.vy = 0;
+      });
+    }
+
+    for (const n of hiddenNodes) {
+      n.anchorX = 0;
+      n.anchorY = 0;
+    }
+    state.hierarchyCols = [];
     state.energy = 1.0;
   }
 
-  seedLayout(240);
+  function computeHierarchyLayout() {
+    const colDefs = [
+      { title: "Projetos & Memórias", match: (n) => n.kind === "Projeto" || n.kind === "Chat" || n.kind === "Memória" },
+      { title: "Agentes", match: (n) => n.kind === "Agente" },
+      { title: "Conhecimento durável", match: (n) => !n.isEphemeral && n.kind !== "Projeto" && n.kind !== "Chat" && n.kind !== "Memória" && n.kind !== "Agente" },
+      { title: "Sessões & Atividade", match: (n) => n.isEphemeral },
+    ];
+
+    const populated = [];
+    for (const def of colDefs) {
+      const list = rawNodes
+        .filter((n) => isNodeVisible(n) && def.match(n))
+        .sort((a, b) => a.group.localeCompare(b.group) || b.degree - a.degree || a.label.localeCompare(b.label));
+      if (list.length) populated.push({ title: def.title, nodes: list });
+    }
+
+    const colSpacing = 330;
+    const totalW = (populated.length - 1) * colSpacing;
+    state.hierarchyCols = [];
+
+    populated.forEach((col, ci) => {
+      const x = ci * colSpacing - totalW / 2;
+      const stepY = col.nodes.length > 18 ? 42 : 52;
+      const totalH = (col.nodes.length - 1) * stepY;
+      col.nodes.forEach((n, ri) => {
+        n.anchorX = x;
+        n.anchorY = ri * stepY - totalH / 2;
+        n.x = n.anchorX;
+        n.y = n.anchorY;
+        n.vx = 0;
+        n.vy = 0;
+      });
+      state.hierarchyCols.push({ title: col.title, x, topY: -totalH / 2 - 48 });
+    });
+
+    state.energy = 0.65;
+  }
+
+  function applyLayout(mode, fitImmediately) {
+    state.layoutMode = mode;
+    for (const [m, b] of layoutButtons) {
+      b.classList.toggle("eg-btn-active", m === mode);
+    }
+    if (mode === "hierarchy") {
+      computeHierarchyLayout();
+    } else if (mode === "clusters") {
+      computeClusterLayout(state.expanded ? 1.18 : 1.0);
+      for (let i = 0; i < 36; i++) stepPhysics(0.75);
+    } else {
+      computeClusterLayout(state.expanded ? 1.25 : 1.05);
+      for (let i = 0; i < 65; i++) stepPhysics(0.85);
+    }
+    if (fitImmediately !== false) fitView(true);
+  }
 
   // Construção da UI do palco neural
   const shell = el("div", "eg-shell");
@@ -156,24 +371,56 @@
   searchInput.className = "eg-search";
   searchInput.setAttribute("aria-label", "Buscar nó no grafo");
 
+  const groupSelect = document.createElement("select");
+  groupSelect.className = "eg-select";
+  groupSelect.setAttribute("aria-label", "Filtrar por projeto ou grupo");
+  const optAll = document.createElement("option");
+  optAll.value = "";
+  optAll.textContent = svg.dataset.mode === "project" ? "Todas as áreas" : `Todos os projetos (${clustersList.length})`;
+  groupSelect.append(optAll);
+  for (const cl of clustersList) {
+    const opt = document.createElement("option");
+    opt.value = cl.name;
+    opt.textContent = `${cl.name} (${cl.nodes.length})`;
+    groupSelect.append(opt);
+  }
+  if (!clustersList.length) groupSelect.hidden = true;
+
   const statsBadge = el("span", "eg-stats");
-  statsBadge.textContent = `${rawNodes.length} nós · ${edges.length} sinapses`;
+
+  const layoutButtons = new Map();
+  const btnLayoutClusters = toolBtn("⊞ Clusters", "Agrupar por projeto / área", () => applyLayout("clusters", true));
+  const btnLayoutNeural = toolBtn("◎ Neural", "Simulação orgânica livre", () => applyLayout("neural", true));
+  const btnLayoutHier = toolBtn("⫶ Hierarquia", "Organizar em colunas estruturadas", () => applyLayout("hierarchy", true));
+  layoutButtons.set("clusters", btnLayoutClusters);
+  layoutButtons.set("neural", btnLayoutNeural);
+  layoutButtons.set("hierarchy", btnLayoutHier);
+  if (!clustersList.length) btnLayoutClusters.hidden = true;
+
+  const btnEssential = toolBtn(
+    state.essentialOnly ? "✦ Essencial" : "◈ Mostrar tudo",
+    "Alternar entre visão limpa (sem prompts/sessões) e todos os nós",
+    () => {
+      state.essentialOnly = !state.essentialOnly;
+      syncEssentialFilter();
+    }
+  );
+  if (ephemeralTotal === 0) btnEssential.hidden = true;
 
   const btnZoomOut = toolBtn("−", "Diminuir zoom", () => zoomBy(0.82));
   const btnZoomReset = toolBtn("⌖ Ajustar", "Ajustar todo o grafo à janela", () => fitView(true));
   const btnZoomIn = toolBtn("+", "Aumentar zoom", () => zoomBy(1.22));
-  const btnReorg = toolBtn("↻ Reorganizar", "Redistribuir nós no espaço neural", () => {
+  const btnReorg = toolBtn("↻ Reorganizar", "Redistribuir nós no modo atual", () => {
     state.paused = false;
     btnPause.textContent = "⏸ Pausar";
-    seedLayout(state.expanded ? 380 : 250);
-    fitView(false);
+    applyLayout(state.layoutMode, true);
   });
   const btnPause = toolBtn("⏸ Pausar", "Pausar ou retomar a simulação neural", () => {
     state.paused = !state.paused;
     btnPause.textContent = state.paused ? "▶ Animar" : "⏸ Pausar";
     if (!state.paused) state.energy = Math.max(state.energy, 0.45);
   });
-  const btnConfig = toolBtn("⚙ Ajustar", "Parâmetros da simulação Obsidian", () => {
+  const btnConfig = toolBtn("⚙ Ajustar", "Parâmetros da simulação", () => {
     state.settingsOpen = !state.settingsOpen;
     settingsPop.hidden = !state.settingsOpen;
     btnConfig.setAttribute("aria-expanded", String(state.settingsOpen));
@@ -187,35 +434,74 @@
   btnExpand.title = "Expandir visualizador neural em tela cheia (F)";
   btnExpand.addEventListener("click", () => toggleExpanded());
 
-  leftTools.append(searchInput, statsBadge);
-  rightTools.append(btnZoomOut, btnZoomReset, btnZoomIn, btnReorg, btnPause, btnConfig, btnExpand);
+  leftTools.append(searchInput, groupSelect, btnEssential, statsBadge);
+  rightTools.append(
+    btnLayoutClusters,
+    btnLayoutNeural,
+    btnLayoutHier,
+    btnZoomOut,
+    btnZoomReset,
+    btnZoomIn,
+    btnReorg,
+    btnPause,
+    btnConfig,
+    btnExpand
+  );
   toolbar.append(leftTools, rightTools);
 
-  // Barra de legenda/filtros por categoria
+  // Barra de legenda/filtros por categoria com contadores
   const legendBar = el("div", "eg-legend");
   const kindButtons = new Map();
   for (const item of kindsOrder) {
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "eg-chip active";
+    chip.className = state.activeKinds.has(item.kind) ? "eg-chip active" : "eg-chip";
     const dot = el("span", "eg-chip-dot");
     dot.style.background = item.color;
-    chip.append(dot, document.createTextNode(item.kind));
+    const count = kindCounts.get(item.kind) || 0;
+    chip.append(dot, document.createTextNode(`${item.kind} (${count})`));
     chip.addEventListener("click", () => {
       if (state.activeKinds.has(item.kind)) {
         if (state.activeKinds.size > 1) state.activeKinds.delete(item.kind);
       } else {
         state.activeKinds.add(item.kind);
       }
-      for (const [k, b] of kindButtons) {
-        b.classList.toggle("active", state.activeKinds.has(k));
-      }
-      state.energy = Math.max(state.energy, 0.35);
-      updateVisibilityStats();
+      state.essentialOnly = Array.from(EPHEMERAL_KINDS).every((k) => !state.activeKinds.has(k));
+      syncUiAfterFilterChange();
     });
     kindButtons.set(item.kind, chip);
     legendBar.append(chip);
   }
+
+  function syncEssentialFilter() {
+    for (const k of kindsOrder.map((item) => item.kind)) {
+      if (EPHEMERAL_KINDS.has(k)) {
+        if (state.essentialOnly) state.activeKinds.delete(k);
+        else state.activeKinds.add(k);
+      } else {
+        state.activeKinds.add(k);
+      }
+    }
+    syncUiAfterFilterChange();
+  }
+
+  function syncUiAfterFilterChange() {
+    for (const [k, b] of kindButtons) {
+      b.classList.toggle("active", state.activeKinds.has(k));
+    }
+    btnEssential.textContent = state.essentialOnly ? "✦ Essencial" : "◈ Mostrar tudo";
+    btnEssential.classList.toggle("eg-btn-active", state.essentialOnly);
+    updateVisibilityStats();
+    applyLayout(state.layoutMode, true);
+  }
+
+  groupSelect.addEventListener("change", () => {
+    state.selectedGroup = groupSelect.value;
+    state.selectedIdx = null;
+    renderInspector();
+    updateVisibilityStats();
+    applyLayout(state.layoutMode, true);
+  });
 
   // Área principal (Canvas + Popover de Física + Painel Inspetor lateral)
   const stageWrap = el("div", "eg-stage-wrap");
@@ -228,11 +514,11 @@
   const hintBar = el("div", "eg-hint");
   hintBar.textContent = "Arraste nós ou o fundo · Roda para zoom · Clique para fixar sinapses · Duplo clique para abrir";
 
-  // Popover Obsidian Graph Settings
+  // Popover Graph Settings
   const settingsPop = el("div", "eg-settings");
   settingsPop.hidden = true;
   settingsPop.append(
-    makeSlider("Repulsão neural", 1500, 14000, 250, state.repulsion, (v) => {
+    makeSlider("Repulsão neural", 2000, 16000, 250, state.repulsion, (v) => {
       state.repulsion = v;
       state.energy = 0.7;
     }),
@@ -263,7 +549,7 @@
     updateVisibilityStats();
     if (state.query) {
       const first = rawNodes.find(
-        (n) => isNodeVisible(n) && (n.label.toLowerCase().includes(state.query) || n.tooltip.toLowerCase().includes(state.query))
+        (n) => isNodeVisible(n) && matchesQuery(n)
       );
       if (first) {
         state.selectedIdx = first.idx;
@@ -276,25 +562,17 @@
     return document.documentElement.classList.contains("dark");
   }
 
-  function isNodeVisible(node) {
-    if (!state.activeKinds.has(node.kind)) return false;
-    return true;
-  }
-
-  function matchesQuery(node) {
-    if (!state.query) return true;
-    return node.label.toLowerCase().includes(state.query) || node.tooltip.toLowerCase().includes(state.query);
-  }
-
   function updateVisibilityStats() {
     const visNodes = rawNodes.filter((n) => isNodeVisible(n) && matchesQuery(n));
     const visSet = new Set(visNodes.map((n) => n.idx));
     const visEdges = edges.filter((e) => visSet.has(e.from.idx) && visSet.has(e.to.idx));
-    statsBadge.textContent = `${visNodes.length} nó(s) · ${visEdges.length} sinapse(s)`;
+    const hiddenNote = rawNodes.length > visNodes.length ? ` (de ${rawNodes.length})` : "";
+    statsBadge.textContent = `${visNodes.length} nó(s)${hiddenNote} · ${visEdges.length} sinapse(s)`;
   }
 
   function nodeRadius(node) {
-    const base = (4.8 + Math.min(11.5, Math.sqrt(node.degree) * 4.2)) * state.nodeScale;
+    const hubBoost = node.isHub ? 2.2 : 0;
+    const base = (4.6 + hubBoost + Math.min(10.5, Math.sqrt(node.degree) * 3.8)) * state.nodeScale;
     const focus = state.hoverIdx === node.idx || state.selectedIdx === node.idx;
     return focus ? base + 2.5 : base;
   }
@@ -340,7 +618,7 @@
 
   function zoomBy(factor, clientX, clientY) {
     const prevZoom = state.zoom;
-    const nextZoom = Math.min(3.8, Math.max(0.22, prevZoom * factor));
+    const nextZoom = Math.min(3.8, Math.max(0.18, prevZoom * factor));
     if (clientX !== undefined && clientY !== undefined) {
       const rect = canvas.getBoundingClientRect();
       const sx = clientX - rect.left;
@@ -365,11 +643,11 @@
       if (n.y < minY) minY = n.y;
       if (n.y > maxY) maxY = n.y;
     }
-    const spanX = Math.max(160, maxX - minX + 140);
-    const spanY = Math.max(160, maxY - minY + 140);
+    const spanX = Math.max(220, maxX - minX + 180);
+    const spanY = Math.max(220, maxY - minY + 180);
     const padRatio = state.expanded ? 0.84 : 0.88;
     const scale = Math.min((state.width * padRatio) / spanX, (state.height * padRatio) / spanY);
-    state.zoom = Math.min(1.65, Math.max(0.32, scale));
+    state.zoom = Math.min(1.55, Math.max(0.22, scale));
     if (animateCenter !== false) {
       state.camX = (minX + maxX) / 2;
       state.camY = (minY + maxY) / 2;
@@ -386,18 +664,17 @@
     btnExpand.title = next ? "Voltar ao tamanho normal (Esc)" : "Expandir visualizador neural em tela cheia (F)";
 
     if (next) {
-      state.repulsion = Math.max(state.repulsion, 7800);
+      state.repulsion = Math.max(state.repulsion, 8200);
       state.linkDist = Math.max(state.linkDist, 165);
     } else {
-      state.repulsion = Math.min(state.repulsion, 5200);
-      state.linkDist = Math.min(state.linkDist, 130);
+      state.repulsion = Math.min(state.repulsion, 6400);
+      state.linkDist = Math.min(state.linkDist, 140);
     }
-    state.energy = Math.max(state.energy, 0.6);
+    state.energy = Math.max(state.energy, 0.55);
 
     requestAnimationFrame(() => {
       resizeCanvas();
-      for (let i = 0; i < 24; i++) stepPhysics(1.0);
-      fitView(true);
+      applyLayout(state.layoutMode, true);
       renderInspector();
     });
   }
@@ -547,7 +824,7 @@
       inspector.hidden = !state.expanded;
       if (state.expanded) {
         inspector.replaceChildren(
-          el("div", "eg-insp-empty", "Clique em um neurônio para inspecionar conexões, navegar pelos vizinhos ou abrir a página correspondente.")
+          el("div", "eg-insp-empty", "Clique em um neurônio para inspecionar conexões, focar um projeto ou abrir a página correspondente.")
         );
       }
       return;
@@ -573,7 +850,8 @@
 
     const titleEl = el("h3", "eg-insp-title", node.label);
     const detailEl = el("p", "eg-insp-desc", node.tooltip);
-    const countEl = el("div", "eg-insp-meta", `${node.neighbors.size} sinapse(s) direta(s)`);
+    const groupText = node.group ? ` · Grupo: ${node.group}` : "";
+    const countEl = el("div", "eg-insp-meta", `${node.neighbors.size} sinapse(s) direta(s)${groupText}`);
 
     const openLink = document.createElement("button");
     openLink.type = "button";
@@ -587,6 +865,22 @@
       }
     });
 
+    let focusGroupBtn = null;
+    if (node.group && clustersList.some((c) => c.name === node.group)) {
+      const isolating = state.selectedGroup === node.group;
+      focusGroupBtn = document.createElement("button");
+      focusGroupBtn.type = "button";
+      focusGroupBtn.className = "eg-btn eg-insp-open";
+      focusGroupBtn.textContent = isolating ? "Mostrar todos os projetos" : `Isolar grupo "${node.group}"`;
+      focusGroupBtn.addEventListener("click", () => {
+        state.selectedGroup = isolating ? "" : node.group;
+        groupSelect.value = state.selectedGroup;
+        updateVisibilityStats();
+        applyLayout(state.layoutMode, true);
+        renderInspector();
+      });
+    }
+
     const listWrap = el("div", "eg-insp-links");
     const listTitle = el("div", "eg-insp-subtitle", "Conexões diretas");
     listWrap.append(listTitle);
@@ -594,7 +888,7 @@
     const neighborNodes = Array.from(node.neighbors)
       .map((id) => nodeByIdx.get(id))
       .filter((nb) => nb && isNodeVisible(nb))
-      .sort((a, b) => b.degree - a.degree || a.label.localeCompare(b.label));
+      .sort((a, b) => (a.isEphemeral === b.isEphemeral ? 0 : a.isEphemeral ? 1 : -1) || b.degree - a.degree || a.label.localeCompare(b.label));
 
     if (!neighborNodes.length) {
       listWrap.append(el("p", "eg-insp-desc", "Nenhuma conexão visível neste filtro."));
@@ -619,10 +913,13 @@
       }
     }
 
-    inspector.replaceChildren(head, titleEl, detailEl, countEl, openLink, listWrap);
+    const parts = [head, titleEl, detailEl, countEl, openLink];
+    if (focusGroupBtn) parts.push(focusGroupBtn);
+    parts.push(listWrap);
+    inspector.replaceChildren(...parts);
   }
 
-  // Simulação Force-Directed Neural (repulsão + mola + gravidade central + anti-colisão)
+  // Simulação estruturada (Clusters ancorados, Neural com pontes atenuadas ou Hierarquia)
   function stepPhysics(alphaOverride) {
     if (state.paused && alphaOverride === undefined) return;
     const vis = rawNodes.filter(isNodeVisible);
@@ -632,10 +929,11 @@
     const alpha = alphaOverride !== undefined ? alphaOverride : state.energy;
     if (alpha < 0.015 && !state.draggingNode) return;
 
-    const rep = state.repulsion;
+    const mode = state.layoutMode;
+    const rep = mode === "clusters" ? state.repulsion * 0.48 : mode === "hierarchy" ? state.repulsion * 0.16 : state.repulsion;
     const len = state.linkDist;
 
-    // 1. Repulsão entre nós (garante respiração no visual neural)
+    // 1. Repulsão entre nós (mais leve em modos estruturados para preservar as ilhas)
     for (let i = 0; i < nCount; i++) {
       const a = vis[i];
       for (let j = i + 1; j < nCount; j++) {
@@ -649,10 +947,11 @@
           d2 = dx * dx + dy * dy + 1;
         }
         const dist = Math.sqrt(d2);
-        const minGap = (nodeRadius(a) + nodeRadius(b) + 26);
+        if (mode !== "neural" && dist > 320) continue;
+        const minGap = nodeRadius(a) + nodeRadius(b) + (mode === "hierarchy" ? 18 : 30);
         let force = (rep / d2) * alpha;
         if (dist < minGap) {
-          force += (minGap - dist) * 0.45 * alpha;
+          force += (minGap - dist) * 0.5 * alpha;
         }
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
@@ -663,24 +962,35 @@
       }
     }
 
-    // 2. Mola sináptica nas arestas visíveis
-    for (const e of edges) {
-      if (!isNodeVisible(e.from) || !isNodeVisible(e.to)) continue;
-      const dx = e.to.x - e.from.x;
-      const dy = e.to.y - e.from.y;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      const stretch = dist - len;
-      const k = 0.045 * alpha;
-      const fx = (dx / dist) * stretch * k;
-      const fy = (dy / dist) * stretch * k;
-      e.from.vx += fx;
-      e.from.vy += fy;
-      e.to.vx -= fx;
-      e.to.vy -= fy;
+    // 2. Mola sináptica (pontes compartilhadas entre grupos têm atração reduzida)
+    if (mode !== "hierarchy") {
+      for (const e of edges) {
+        if (!isNodeVisible(e.from) || !isNodeVisible(e.to)) continue;
+        const sameGroup = e.from.group && e.from.group === e.to.group;
+        const isBridge = !sameGroup && (e.from.degree >= 6 || e.to.degree >= 6 || !e.from.group || !e.to.group);
+        const targetLen = isBridge ? len * 1.65 : len;
+        let k = 0.042 * alpha;
+        if (mode === "clusters") {
+          k = sameGroup ? 0.036 * alpha : 0.004 * alpha;
+        } else if (isBridge) {
+          k = 0.012 * alpha;
+        }
+        const dx = e.to.x - e.from.x;
+        const dy = e.to.y - e.from.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const stretch = dist - targetLen;
+        const fx = (dx / dist) * stretch * k;
+        const fy = (dy / dist) * stretch * k;
+        e.from.vx += fx;
+        e.from.vy += fy;
+        e.to.vx -= fx;
+        e.to.vy -= fy;
+      }
     }
 
-    // 3. Gravidade central leve + atrito
-    const gravity = 0.018 * alpha;
+    // 3. Ancoragem estrutural (Clusters / Hierarquia) ou gravidade leve (Neural)
+    const gravity = 0.014 * alpha;
+    const anchorPull = mode === "hierarchy" ? 0.16 * alpha : mode === "clusters" ? 0.042 * alpha : 0;
     for (const n of vis) {
       if (n.fx !== null && n.fy !== null) {
         n.x = n.fx;
@@ -689,11 +999,16 @@
         n.vy = 0;
         continue;
       }
-      n.vx -= n.x * gravity;
-      n.vy -= n.y * gravity;
-      n.vx *= 0.84;
-      n.vy *= 0.84;
-      const maxVel = 18;
+      if (anchorPull > 0) {
+        n.vx += (n.anchorX - n.x) * anchorPull;
+        n.vy += (n.anchorY - n.y) * anchorPull;
+      } else {
+        n.vx -= n.x * gravity;
+        n.vy -= n.y * gravity;
+      }
+      n.vx *= 0.82;
+      n.vy *= 0.82;
+      const maxVel = 16;
       const vMag = Math.hypot(n.vx, n.vy);
       if (vMag > maxVel) {
         n.vx = (n.vx / vMag) * maxVel;
@@ -704,12 +1019,20 @@
     }
 
     if (alphaOverride === undefined) {
-      state.energy = Math.max(0.08, state.energy * 0.992);
+      state.energy = Math.max(0.06, state.energy * 0.99);
     }
   }
 
   function boxesOverlap(a, b) {
     return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+  }
+
+  function boxHitsCircle(box, cx, cy, r) {
+    const closestX = Math.max(box.x1, Math.min(cx, box.x2));
+    const closestY = Math.max(box.y1, Math.min(cy, box.y2));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
   }
 
   function draw() {
@@ -720,7 +1043,7 @@
     ctx.save();
     ctx.scale(state.dpr, state.dpr);
 
-    // Fundo neural estilo Obsidian
+    // Fundo limpo estilo Obsidian
     if (dark) {
       const bg = ctx.createRadialGradient(
         state.width * 0.5,
@@ -730,7 +1053,7 @@
         state.height * 0.5,
         Math.max(state.width, state.height) * 0.78
       );
-      bg.addColorStop(0, "#11182c");
+      bg.addColorStop(0, "#10182b");
       bg.addColorStop(1, "#070a12");
       ctx.fillStyle = bg;
     } else {
@@ -748,12 +1071,19 @@
     }
     ctx.fillRect(0, 0, state.width, state.height);
 
-    // Grade pontilhada sutil que se move com pan/zoom
     drawDotGrid(ctx, dark);
 
     const focusIdx = state.hoverIdx !== null ? state.hoverIdx : state.selectedIdx;
     const focusNode = focusIdx !== null ? nodeByIdx.get(focusIdx) : null;
     const hasSearch = Boolean(state.query);
+    const visibleNodes = rawNodes.filter(isNodeVisible);
+
+    // 0. Halos de agrupamento (Clusters ou Colunas Hierárquicas)
+    if (state.layoutMode === "clusters" && clustersList.length >= 2) {
+      drawClusterHalos(ctx, dark, focusNode);
+    } else if (state.layoutMode === "hierarchy" && state.hierarchyCols.length) {
+      drawHierarchyHeaders(ctx, dark);
+    }
 
     // 1. Arestas / Sinapses
     for (const e of edges) {
@@ -765,22 +1095,24 @@
         focusNode && (e.from.idx === focusNode.idx || e.to.idx === focusNode.idx);
       const queryMatch =
         !hasSearch || matchesQuery(e.from) || matchesQuery(e.to);
+      const sameGroup = e.from.group && e.from.group === e.to.group;
 
-      let alpha = dark ? 0.24 : 0.22;
-      let width = 1.15;
+      let alpha = sameGroup ? (dark ? 0.28 : 0.24) : (dark ? 0.11 : 0.10);
+      let width = sameGroup ? 1.2 : 0.9;
       if (focusNode) {
-        alpha = connectedToFocus ? 0.85 : 0.06;
-        width = connectedToFocus ? 2.1 : 0.9;
+        alpha = connectedToFocus ? 0.88 : 0.04;
+        width = connectedToFocus ? 2.1 : 0.85;
       } else if (hasSearch) {
-        alpha = queryMatch ? 0.65 : 0.06;
-        width = queryMatch ? 1.8 : 0.9;
+        alpha = queryMatch ? 0.65 : 0.05;
+        width = queryMatch ? 1.8 : 0.85;
       }
 
       ctx.beginPath();
       const mx = (p1.x + p2.x) * 0.5;
       const my = (p1.y + p2.y) * 0.5;
-      const nx = -(p2.y - p1.y) * 0.06;
-      const ny = (p2.x - p1.x) * 0.06;
+      const curveFactor = state.layoutMode === "hierarchy" ? 0.02 : 0.055;
+      const nx = -(p2.y - p1.y) * curveFactor;
+      const ny = (p2.x - p1.x) * curveFactor;
       ctx.moveTo(p1.x, p1.y);
       ctx.quadraticCurveTo(mx + nx, my + ny, p2.x, p2.y);
 
@@ -801,7 +1133,7 @@
         ctx.beginPath();
         ctx.arc(px, py, 2.3, 0, Math.PI * 2);
         ctx.fillStyle = dark ? "#e2e8f0" : "#1e293b";
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.88;
         ctx.fill();
       } else {
         ctx.strokeStyle = dark ? "#94a3b8" : "#64748b";
@@ -814,28 +1146,30 @@
     ctx.globalAlpha = 1;
 
     // 2. Neurônios (Nós)
-    const visibleNodes = rawNodes.filter(isNodeVisible);
+    const screenCircles = [];
     for (const n of visibleNodes) {
       const p = worldToScreen(n.x, n.y);
       const r = nodeRadius(n) * Math.min(1.45, Math.max(0.65, Math.sqrt(state.zoom)));
+      screenCircles.push({ idx: n.idx, x: p.x, y: p.y, r: r + 3 });
+
       const isFocused = focusNode && n.idx === focusNode.idx;
       const isNeighbor = focusNode && focusNode.neighbors.has(n.idx);
       const isQueryHit = hasSearch && matchesQuery(n);
 
       let nodeAlpha = 1.0;
-      if (focusNode && !isFocused && !isNeighbor) nodeAlpha = 0.16;
-      else if (hasSearch && !isQueryHit && (!focusNode || (!isFocused && !isNeighbor))) nodeAlpha = 0.16;
+      if (focusNode && !isFocused && !isNeighbor) nodeAlpha = 0.14;
+      else if (hasSearch && !isQueryHit && (!focusNode || (!isFocused && !isNeighbor))) nodeAlpha = 0.14;
 
       ctx.globalAlpha = nodeAlpha;
 
-      // Halo neural (soma glow) para hubs, nó em foco ou resultado de busca
-      if (isFocused || isNeighbor || isQueryHit || n.degree >= 3) {
-        const haloR = r * (isFocused ? 2.8 : 2.1);
+      // Halo neural apenas em foco, busca ou hubs principais
+      if (isFocused || isNeighbor || isQueryHit || (n.isHub && n.degree >= 3)) {
+        const haloR = r * (isFocused ? 2.7 : 1.9);
         const glow = ctx.createRadialGradient(p.x, p.y, r * 0.25, p.x, p.y, haloR);
         glow.addColorStop(0, n.color);
         glow.addColorStop(1, "rgba(0,0,0,0)");
         ctx.save();
-        ctx.globalAlpha = nodeAlpha * (isFocused ? 0.48 : 0.22);
+        ctx.globalAlpha = nodeAlpha * (isFocused ? 0.45 : 0.18);
         ctx.fillStyle = glow;
         ctx.beginPath();
         ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
@@ -843,26 +1177,29 @@
         ctx.restore();
       }
 
-      // Núcleo do neurônio
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fillStyle = n.color;
       ctx.fill();
 
-      ctx.lineWidth = isFocused ? 2.5 : 1.4;
+      ctx.lineWidth = isFocused ? 2.5 : 1.3;
       ctx.strokeStyle = isFocused
         ? (dark ? "#ffffff" : "#0f172a")
         : (dark ? "rgba(15,23,42,0.9)" : "rgba(255,255,255,0.95)");
       ctx.stroke();
     }
 
-    // 3. Rótulos inteligentes anti-colisão
+    // 3. Rótulos inteligentes com anti-colisão contra rótulos E outros nós
     const labelPriority = visibleNodes.slice().sort((a, b) => {
       const score = (node) => {
         if (focusNode && node.idx === focusNode.idx) return 10000;
         if (hasSearch && matchesQuery(node)) return 5000 + node.degree;
         if (focusNode && focusNode.neighbors.has(node.idx)) return 3000 + node.degree;
-        return node.degree * 10;
+        let base = node.degree * 10;
+        if (node.kind === "Agente" || node.kind === "Projeto" || node.kind === "Chat") base += 90;
+        else if (node.kind === "Memória") base += 65;
+        else if (!node.isEphemeral) base += 35;
+        return base;
       };
       return score(b) - score(a);
     });
@@ -871,8 +1208,8 @@
     const maxLabels = state.showAllLabels
       ? labelPriority.length
       : state.expanded
-        ? 90
-        : Math.max(12, Math.floor(28 * state.zoom));
+        ? 85
+        : Math.max(14, Math.floor(32 * Math.max(0.75, state.zoom)));
 
     const fontPx = state.expanded ? 12 : 11;
     ctx.font = `600 ${fontPx}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
@@ -885,14 +1222,25 @@
       const isNeighbor = focusNode && focusNode.neighbors.has(n.idx);
       const isQueryHit = hasSearch && matchesQuery(n);
 
-      // No zoom distante, oculta folhas isoladas exceto foco/vizinhos/busca ou toggle explícito
-      if (!state.showAllLabels && !isFocused && !isNeighbor && !isQueryHit && state.zoom < 0.7 && n.degree === 0) {
+      // No modo Clusters, os títulos das ilhas já identificam os nós Memória quando distante
+      if (
+        !state.showAllLabels &&
+        !isFocused &&
+        !isNeighbor &&
+        !isQueryHit &&
+        state.layoutMode === "clusters" &&
+        n.kind === "Memória" &&
+        state.zoom < 0.72
+      ) {
+        continue;
+      }
+      if (!state.showAllLabels && !isFocused && !isNeighbor && !isQueryHit && state.zoom < 0.55 && n.isEphemeral) {
         continue;
       }
 
       let labelAlpha = 0.94;
-      if (focusNode && !isFocused && !isNeighbor) labelAlpha = 0.14;
-      else if (hasSearch && !isQueryHit && !isFocused && !isNeighbor) labelAlpha = 0.14;
+      if (focusNode && !isFocused && !isNeighbor) labelAlpha = 0.12;
+      else if (hasSearch && !isQueryHit && !isFocused && !isNeighbor) labelAlpha = 0.12;
 
       const p = worldToScreen(n.x, n.y);
       const r = nodeRadius(n) * Math.min(1.45, Math.max(0.65, Math.sqrt(state.zoom)));
@@ -903,20 +1251,39 @@
       const padX = 6;
       const boxW = textW + padX * 2;
       const boxH = fontPx + 7;
-      const bx = p.x - boxW / 2;
-      const by = p.y + r + 5;
-      const rect = { x1: bx - 3, y1: by - 2, x2: bx + boxW + 3, y2: by + boxH + 2 };
 
-      if (!isFocused && placedBoxes.some((prev) => boxesOverlap(rect, prev))) {
-        continue;
+      // Testa 4 posições ao redor do nó para evitar cobrir outros nós ou rótulos
+      const candidates = [
+        { bx: p.x - boxW / 2, by: p.y + r + 5 },
+        { bx: p.x - boxW / 2, by: p.y - r - boxH - 5 },
+        { bx: p.x + r + 6, by: p.y - boxH / 2 },
+        { bx: p.x - r - boxW - 6, by: p.y - boxH / 2 },
+      ];
+
+      let chosen = null;
+      for (const cand of candidates) {
+        const rect = { x1: cand.bx - 2, y1: cand.by - 2, x2: cand.bx + boxW + 2, y2: cand.by + boxH + 2 };
+        if (isFocused) {
+          chosen = { ...cand, rect };
+          break;
+        }
+        const hitsLabel = placedBoxes.some((prev) => boxesOverlap(rect, prev));
+        if (hitsLabel) continue;
+        const hitsNode = screenCircles.some((c) => c.idx !== n.idx && boxHitsCircle(rect, c.x, c.y, c.r));
+        if (!hitsNode) {
+          chosen = { ...cand, rect };
+          break;
+        }
       }
-      placedBoxes.push(rect);
+
+      if (!chosen) continue;
+      placedBoxes.push(chosen.rect);
       drawnLabels += 1;
 
       ctx.save();
       ctx.globalAlpha = labelAlpha;
-      roundRect(ctx, bx, by, boxW, boxH, 5);
-      ctx.fillStyle = dark ? "rgba(9, 13, 22, 0.84)" : "rgba(255, 255, 255, 0.90)";
+      roundRect(ctx, chosen.bx, chosen.by, boxW, boxH, 5);
+      ctx.fillStyle = dark ? "rgba(9, 13, 22, 0.86)" : "rgba(255, 255, 255, 0.92)";
       ctx.fill();
       if (isFocused || isQueryHit) {
         ctx.strokeStyle = n.color;
@@ -924,10 +1291,100 @@
         ctx.stroke();
       }
       ctx.fillStyle = dark ? "#e2e8f0" : "#0f172a";
-      ctx.fillText(text, bx + padX, by + boxH / 2 + 0.5);
+      ctx.fillText(text, chosen.bx + padX, chosen.by + boxH / 2 + 0.5);
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  function drawClusterHalos(ctx, dark, focusNode) {
+    ctx.save();
+    for (const cl of clustersList) {
+      const visInCl = cl.nodes.filter(isNodeVisible);
+      if (!visInCl.length) continue;
+      let sumX = 0, sumY = 0;
+      for (const n of visInCl) {
+        sumX += n.x;
+        sumY += n.y;
+      }
+      const wx = sumX / visInCl.length;
+      const wy = sumY / visInCl.length;
+      let maxDist = 52;
+      for (const n of visInCl) {
+        maxDist = Math.max(maxDist, Math.hypot(n.x - wx, n.y - wy) + 34);
+      }
+
+      const center = worldToScreen(wx, wy);
+      const radScreen = maxDist * state.zoom;
+      if (
+        center.x + radScreen < -40 ||
+        center.x - radScreen > state.width + 40 ||
+        center.y + radScreen < -40 ||
+        center.y - radScreen > state.height + 40
+      ) {
+        continue;
+      }
+
+      const isFocusCluster = focusNode && focusNode.group === cl.name;
+      const dimmed = focusNode && !isFocusCluster && !visInCl.some((n) => focusNode.neighbors.has(n.idx));
+
+      ctx.save();
+      ctx.globalAlpha = dimmed ? 0.25 : 1;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, radScreen, 0, Math.PI * 2);
+      ctx.fillStyle = isFocusCluster
+        ? (dark ? "rgba(37, 99, 235, 0.08)" : "rgba(37, 99, 235, 0.06)")
+        : (dark ? "rgba(148, 163, 184, 0.035)" : "rgba(15, 23, 42, 0.025)");
+      ctx.fill();
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = isFocusCluster ? 1.5 : 1;
+      ctx.strokeStyle = isFocusCluster
+        ? "rgba(59, 130, 246, 0.55)"
+        : (dark ? "rgba(148, 163, 184, 0.18)" : "rgba(100, 116, 139, 0.20)");
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Rótulo do cluster acima da ilha
+      const title = `${cl.name} (${visInCl.length})`;
+      ctx.font = "700 11px ui-sans-serif, system-ui, -apple-system, sans-serif";
+      const tw = ctx.measureText(title).width;
+      const bx = center.x - (tw + 14) / 2;
+      const by = center.y - radScreen - 11;
+      roundRect(ctx, bx, by, tw + 14, 20, 999);
+      ctx.fillStyle = dark ? "rgba(15, 23, 42, 0.90)" : "rgba(255, 255, 255, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = isFocusCluster
+        ? "rgba(59, 130, 246, 0.65)"
+        : (dark ? "rgba(148, 163, 184, 0.28)" : "rgba(148, 163, 184, 0.45)");
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = dark ? "#cbd5e1" : "#334155";
+      ctx.textBaseline = "middle";
+      ctx.fillText(title, bx + 7, by + 10.5);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawHierarchyHeaders(ctx, dark) {
+    ctx.save();
+    ctx.font = "700 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif";
+    ctx.textBaseline = "middle";
+    for (const col of state.hierarchyCols) {
+      const p = worldToScreen(col.x, col.topY);
+      const tw = ctx.measureText(col.title).width;
+      const bx = p.x - (tw + 16) / 2;
+      const by = p.y - 11;
+      roundRect(ctx, bx, by, tw + 16, 22, 6);
+      ctx.fillStyle = dark ? "rgba(30, 41, 59, 0.85)" : "rgba(241, 245, 249, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = dark ? "rgba(148, 163, 184, 0.25)" : "rgba(148, 163, 184, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = dark ? "#e2e8f0" : "#1e293b";
+      ctx.fillText(col.title, bx + 8, by + 11.5);
+    }
     ctx.restore();
   }
 
@@ -935,7 +1392,7 @@
     const step = 36 * Math.min(2, Math.max(0.5, state.zoom));
     const offsetX = ((-state.camX * state.zoom + state.width / 2) % step + step) % step;
     const offsetY = ((-state.camY * state.zoom + state.height / 2) % step + step) % step;
-    ctx.fillStyle = dark ? "rgba(148, 163, 184, 0.14)" : "rgba(100, 116, 139, 0.16)";
+    ctx.fillStyle = dark ? "rgba(148, 163, 184, 0.13)" : "rgba(100, 116, 139, 0.15)";
     for (let x = offsetX; x < state.width; x += step) {
       for (let y = offsetY; y < state.height; y += step) {
         ctx.fillRect(x, y, 1.3, 1.3);
@@ -944,12 +1401,13 @@
   }
 
   function roundRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
     ctx.closePath();
   }
 
@@ -960,11 +1418,11 @@
     state.rafId = requestAnimationFrame(loop);
   }
 
-  // Pré-estabiliza a rede neural antes do primeiro quadro
+  // Pré-estabiliza o layout estruturado antes do primeiro quadro
   resizeCanvas();
-  for (let i = 0; i < 65; i++) stepPhysics(0.85);
-  fitView(true);
+  applyLayout(state.layoutMode, true);
   updateVisibilityStats();
+  btnEssential.classList.toggle("eg-btn-active", state.essentialOnly);
   loop();
 
   if (typeof ResizeObserver === "function") {
@@ -1035,17 +1493,25 @@
       }
       .eg-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
       .eg-tools-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-      .eg-search {
-        min-width: 190px; padding: 6px 10px; border-radius: 8px; font-size: 13px;
+      .eg-search, .eg-select {
+        padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
         border: 1px solid rgba(148,163,184,0.35); background: transparent; color: inherit;
       }
-      .eg-stats { font-size: 12px; opacity: 0.72; padding: 0 6px; }
+      .eg-search { min-width: 170px; }
+      .eg-select { max-width: 210px; cursor: pointer; }
+      .eg-select option { background: #0f172a; color: #f8fafc; }
+      html:not(.dark) .eg-select option { background: #ffffff; color: #0f172a; }
+      .eg-stats { font-size: 12px; opacity: 0.72; padding: 0 4px; }
       .eg-btn {
         display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 8px;
         border: 1px solid rgba(148,163,184,0.32); background: rgba(148,163,184,0.08);
-        color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none;
+        color: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none;
       }
       .eg-btn:hover { background: rgba(148,163,184,0.18); }
+      .eg-btn-active {
+        border-color: #3b82f6; background: rgba(59,130,246,0.18); color: #60a5fa;
+      }
+      html:not(.dark) .eg-btn-active { color: #1d4ed8; background: rgba(59,130,246,0.12); }
       .eg-btn-primary {
         background: #2563eb; border-color: #2563eb; color: #ffffff;
       }
@@ -1053,7 +1519,7 @@
       .eg-legend { display: flex; flex-wrap: wrap; gap: 6px; }
       .eg-chip {
         display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
-        border: 1px solid rgba(148,163,184,0.3); font-size: 12px; cursor: pointer; opacity: 0.45;
+        border: 1px solid rgba(148,163,184,0.3); font-size: 12px; cursor: pointer; opacity: 0.42;
         background: transparent; color: inherit; transition: opacity .15s, border-color .15s;
       }
       .eg-chip.active { opacity: 1; border-color: rgba(148,163,184,0.55); background: rgba(148,163,184,0.09); }

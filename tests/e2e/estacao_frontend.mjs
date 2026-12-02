@@ -1324,3 +1324,16 @@ test("estacao-memoria gera todas as classes Tailwind no CSS e fixa rodapé do mo
   assert.match(memSource, /flex-1 min-h-0 overflow-y-auto/);
   assert.match(memSource, /p\.escopo === "default\/_global"[\s\S]*enviarLote\(globais,\s*"mesclar"/);
 });
+
+test("estacao-grafo organiza clusters por projeto, modo essencial e evita colisão rótulo-nó", async () => {
+  const grafoSource = await readFile(new URL("estacao-grafo.js", STATIC_DIR), "utf8");
+  assert.match(grafoSource, /g\.getAttribute\("data-group"\)/);
+  assert.match(grafoSource, /computeClusterLayout/);
+  assert.match(grafoSource, /computeHierarchyLayout/);
+  assert.match(grafoSource, /drawClusterHalos/);
+  assert.match(grafoSource, /boxHitsCircle/);
+  assert.match(grafoSource, /EPHEMERAL_KINDS/);
+  assert.match(grafoSource, /✦ Essencial/);
+  assert.match(grafoSource, /⊞ Clusters/);
+  assert.match(grafoSource, /⫶ Hierarquia/);
+});
