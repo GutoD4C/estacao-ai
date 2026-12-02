@@ -1324,14 +1324,3 @@ test("estacao-memoria gera todas as classes Tailwind no CSS e fixa rodapé do mo
   assert.match(memSource, /flex-1 min-h-0 overflow-y-auto/);
   assert.match(memSource, /p\.escopo === "default\/_global"[\s\S]*enviarLote\(globais,\s*"mesclar"/);
 });
-
-test("estacao.js decodifica JSON, usa núcleo .lua por projeto sem agentes e envia CSRF", async () => {
-  const estSource = await readFile(new URL("estacao.js", STATIC_DIR), "utf8");
-  assert.match(estSource, /var urlKernel="estacao\/api\/kernel"\+\(projetoId\?\("\?projeto="\+encodeURIComponent\(projetoId\)\):""\)/);
-  assert.match(estSource, /requisicao\(urlKernel,\{headers:\{"X-Estacao-UI":"1"\}\}\)\.then\(lerJsonKernel\)/);
-  assert.match(estSource, /requisicao\("estacao\/api\/kernel\/config"[\s\S]*X-CSRF-Token[\s\S]*\.then\(lerJsonKernel\)/);
-  assert.match(estSource, /requisicao\("estacao\/api\/kernel\/executar"[\s\S]*X-CSRF-Token[\s\S]*\.then\(lerJsonKernel\)/);
-  assert.match(estSource, /canal="nucleo";[\s\S]*objetivo_inicial/);
-  assert.doesNotMatch(estSource, /Designar modelos/);
-  assert.doesNotMatch(estSource, /seletorModelos\(agsProj/);
-});

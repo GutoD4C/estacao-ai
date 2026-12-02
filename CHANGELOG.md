@@ -8,6 +8,18 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-12-02
+
+### Changed
+
+- **Restauração da arquitetura com Agentes em Projetos e Chat (remoção do núcleo `.lua`)** ([`estado.rs`](crates/ai-memory-web/src/estacao/estado.rs), [`http.rs`](crates/ai-memory-web/src/estacao/http.rs), [`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs), [`estacao.js`](crates/ai-memory-web/static/estacao.js), [`README.md`](README.md)): removidos o núcleo autônomo `.lua` (`mlua`, `kernel.lua`, `kernel_lua.rs`, `kernel_autonomo.rs`, `llm_geral.rs`, `unificacao.rs`) e as rotas `/estacao/api/kernel*`, restaurando o fluxo completo com **Pensador**, equipe de agentes especialistas e delegação de tarefas em **Projetos**, além da aba **Modelos de IA** para Projetos e Chat.
+
+### Fixed
+
+- **Diálogo sequencial entre agentes no chat** ([`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs)): mantido o enfileiramento sequencial para que cada agente enxergue a fala anterior antes de responder.
+- **Modal de importar/inspecionar memória e responsividade de menus** ([`estacao-memoria.js`](crates/ai-memory-web/static/estacao-memoria.js), [`tailwind.config.js`](crates/ai-memory-web/tailwind.config.js), [`base.html`](crates/ai-memory-web/templates/base.html), [`input.css`](crates/ai-memory-web/static/input.css), [`estacao.css`](crates/ai-memory-web/static/estacao.css), [`estacao.js`](crates/ai-memory-web/static/estacao.js)): mantidos o rodapé fixo do modal de importação, classes Tailwind completas e fechamento automático do popover de ações.
+- **Aplicação automática de atualizações no Linux** ([`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs), [`package-deb.sh`](scripts/package-deb.sh)): mantida a atualização de `~/.local/lib/estacao-ai/estacao-ai`, reinício via `systemd-run` com shutdown cooperativo, correção do parser `extrair_exec_start_path` e `Exec=/usr/bin/estacao-ai app` no `.deb`.
+
 ## [1.8.1] — 2026-11-30
 
 ### Changed

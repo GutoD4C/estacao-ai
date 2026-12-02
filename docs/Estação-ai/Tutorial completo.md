@@ -1,16 +1,16 @@
 # Tutorial da Estação I.A
 
-Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.8.1**.
+Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.8.2**.
 
 ## 1. Instalação e execução
 
-**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.8.1](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/estacao-ai_1.8.1_amd64.deb)
+**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.8.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.2/estacao-ai_1.8.2_amd64.deb)
 
 ```sh
-sudo apt install ./estacao-ai_1.8.1_amd64.deb
+sudo apt install ./estacao-ai_1.8.2_amd64.deb
 ```
 
-**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.8.1](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.1/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
+**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.8.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.2/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.2/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
 
 O instalador cria o atalho executando `estacao-ai app`. Ele inicia o serviço local em loopback (`127.0.0.1:49374`, usado apenas pela aplicação desktop, MCP e hooks locais) e abre a **janela desktop dedicada da Estação I.A** (atualmente em janela isolada de aplicação, com migração em andamento para uma versão desktop nativa e independente sem uso do Tauri v2). Você também pode acessar diretamente via navegador em [http://127.0.0.1:49374/web/chat](http://127.0.0.1:49374/web/chat).
 
@@ -42,7 +42,9 @@ Instale e autentique no computador as ferramentas que pretende utilizar, como Co
 
 ![Modelos da aba Chat e papéis da equipe](../images/modelo-001/modelos.png)
 
-Os agentes participam das salas da aba **Chat**. Na aba **Projetos**, cada projeto tem um núcleo Lua e uma LLM com orçamento próprio.
+A Estação divide as equipes em dois grupos:
+- **Chat**: agentes voltados para reflexão, debates, mediação e diálogos do dia a dia.
+- **Projetos**: agentes especializados em desenvolvimento de software, liderados pelo **Pensador** (coordenador), além de Desenvolvedor, Testador, QA/Segurança, Documentador e Publicador.
 
 ## 4. Chats e Chalé 3D
 
@@ -82,11 +84,9 @@ A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de c�
 
 ![Ambiente de Projetos com chat do Pensador, painel lateral TAREFAS e terminais](../images/modelo-001/projeto.png)
 
-### Conversar e executar tarefas com o núcleo
-
-Envie ao núcleo a primeira mensagem com o objetivo do projeto. Esse objetivo continua orientando os ciclos seguintes. O painel **Núcleo .lua** permite consultar a LLM ativa, editar o objetivo, ajustar os limites de tokens e personalizar o script do projeto.
-
-Em **TAREFAS**, crie uma tarefa e clique em **Executar com Núcleo**. Quando o núcleo pedir confirmação, responda no chat do projeto. O cartão da tarefa mostra o resultado ou o erro da execução.
+### Dinâmica do Pensador como Coordenador Central
+- **Voz única no chat principal**: apenas o **Pensador** fala diretamente no chat geral do projeto. Ele analisa os requisitos fornecidos pelo usuário, planeja a arquitetura e distribui tarefas para os outros especialistas da equipe.
+- **Painel lateral TAREFAS**: exibe em tempo real as tarefas delegadas e seus estados (*pendente*, *executando*, *concluída*), além dos registros e saídas de cada execução. A interface remove redundâncias desnecessárias para manter foco total no progresso do projeto.
 
 ### Multi-Terminal Integrado
 - **Múltiplos terminais em abas**: crie e gerencie várias sessões independentes com o botão `+ Terminal`.
@@ -109,4 +109,4 @@ Os agentes utilizam o sistema de memória persistente da Estação:
 | O QR Code NIP-46 expirou | Limite de tempo de segurança (2 minutos) atingido | Clique em gerar novo QR Code e aprove a autorização no aplicativo do celular. |
 | O terminal fecha ou rejeita comandos interativos | Comandos com prompt interativo (como `sudo` ou editores `vim`/`nano`) | Execute comandos interativos no terminal nativo do seu sistema operacional. |
 
-Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.8.1](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.1).
+Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.8.2](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.2).
