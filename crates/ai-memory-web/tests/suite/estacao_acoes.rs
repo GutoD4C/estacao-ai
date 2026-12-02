@@ -1034,8 +1034,8 @@ async fn acao_salvar_agente() {
 #[tokio::test]
 async fn acao_excluir_agente() {
     let p = painel().await;
-    let ag = p.agente("Excluível", "cat", json!({"grupo":"chat"})).await;
-    let pr = p.projeto("Projeto do excluível", &[&ag], true).await;
+    let ag = p.agente("Excluível", "cat", json!({})).await;
+    let pr = p.projeto("Projeto do excluível", &[&ag], false).await;
     let tf = p.tarefa(&pr, Some(&ag)).await;
 
     p.ok(json!({ "tipo": "excluir_agente", "id": ag })).await;
@@ -1062,8 +1062,8 @@ async fn acao_salvar_projeto() {
     assert_eq!(proj["nome"], "Projeto Salvo");
     assert_eq!(
         proj["agentes"],
-        json!([]),
-        "o projeto usa exclusivamente o núcleo"
+        json!([ag_proj]),
+        "agente de chat e id inexistente ficam de fora"
     );
 
     let mesmo = p
@@ -1085,7 +1085,7 @@ async fn acao_salvar_projeto() {
 #[tokio::test]
 async fn acao_excluir_projeto() {
     let p = painel().await;
-    let pr = p.projeto("Projeto a excluir", &[], true).await;
+    let pr = p.projeto("Projeto a excluir", &[], false).await;
     let tf = p.tarefa(&pr, None).await;
     // Sem agentes no projeto, a mensagem é gravada e ninguém é acionado.
     p.ok(json!({ "tipo": "enviar", "projeto": pr, "canal": "geral", "texto": "oi" }))
@@ -1158,10 +1158,10 @@ async fn acao_reabrir_tarefa() {
         .agente(
             "Executor reabrir",
             "sh -c 'cat; echo; echo ENTREGUE'",
-            json!({"grupo":"chat"}),
+            json!({}),
         )
         .await;
-    let pr = p.projeto("Projeto reabrir", &[&ag], true).await;
+    let pr = p.projeto("Projeto reabrir", &[&ag], false).await;
     let tf = p.tarefa(&pr, Some(&ag)).await;
     p.ok(json!({ "tipo": "executar", "tarefa": tf })).await;
     p.esperar("tarefa concluída", |e| {
@@ -1184,8 +1184,8 @@ async fn acao_reabrir_tarefa() {
 #[tokio::test]
 async fn acao_atribuir() {
     let p = painel().await;
-    let ag = p.agente("Atribuível", "cat", json!({"grupo":"chat"})).await;
-    let pr = p.projeto("Projeto atribuir", &[&ag], true).await;
+    let ag = p.agente("Atribuível", "cat", json!({})).await;
+    let pr = p.projeto("Projeto atribuir", &[&ag], false).await;
     let tf = p.tarefa(&pr, None).await;
 
     p.ok(json!({ "tipo": "atribuir", "tarefa": tf, "agente": ag }))
@@ -1214,13 +1214,9 @@ async fn acao_atribuir() {
 async fn acao_executar() {
     let p = painel().await;
     let ag = p
-        .agente(
-            "Executor",
-            "sh -c 'cat; echo; echo ENTREGUE'",
-            json!({"grupo":"chat"}),
-        )
+        .agente("Executor", "sh -c 'cat; echo; echo ENTREGUE'", json!({}))
         .await;
-    let pr = p.projeto("Projeto executar", &[&ag], true).await;
+    let pr = p.projeto("Projeto executar", &[&ag], false).await;
     let sem_agente = p.tarefa(&pr, None).await;
     p.recusa(
         json!({ "tipo": "executar", "tarefa": sem_agente }),
@@ -1254,67 +1250,92 @@ async fn acao_executar() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
-async fn painel_do_nucleo_le_o_catalogo_e_recusa_projeto_inexistente() {
+async fn entrega_do_projeto_continua_ate_a_revisao_final() {
     let painel = painel().await;
-    let projeto = painel.projeto("Painel do núcleo", &[], false).await;
-    let get = |id: &str| {
-        painel.app.clone().oneshot(
-            Request::get(format!("/estacao/api/kernel?projeto={id}"))
-                .header("x-estacao-ui", "1")
-                .body(Body::empty())
-                .unwrap(),
+    let coordenador = painel
+        .agente(
+            "Coordenador",
+            r#"cat >/dev/null
+if test -f ajuste; then
+    echo "Validado"
+    echo ENTREGUE
+elif test -f implementado; then
+    echo "@Dev: corrija o teste pendente"
+else
+    echo "@Dev: implemente o pedido"
+fi"#,
+            json!({ "funcao": "pensador" }),
         )
-    };
-    let resposta = get(&projeto).await.unwrap();
-    assert_eq!(resposta.status(), StatusCode::OK);
-    let corpo = axum::body::to_bytes(resposta.into_body(), 1024 * 1024)
-        .await
-        .unwrap();
-    let kernel: Value = serde_json::from_slice(&corpo).unwrap();
-    assert_eq!(kernel["projeto_id"], projeto);
-    assert!(kernel["candidatos_llm"].is_array());
-    assert_eq!(
-        get("inexistente").await.unwrap().status(),
-        StatusCode::NOT_FOUND
-    );
-}
-
-#[tokio::test]
-async fn tarefa_do_projeto_usa_o_nucleo_e_preserva_a_diretriz() {
-    let painel = painel().await;
-    for fornecedor in FORNECEDORES {
-        painel
-            .ok(json!({"tipo":"alternar_ferramenta","fornecedor":fornecedor,"ativa":false}))
-            .await;
-    }
-    let pr = painel.projeto("Entrega", &[], false).await;
-    let tf = painel.tarefa(&pr, None).await;
-    painel.ok(json!({"tipo":"executar","tarefa":tf})).await;
-    let estado = painel
-        .esperar("resposta do núcleo sem provedor", |e| {
-            achar(e, "tarefas", &tf).unwrap()["status"] == "erro"
-        })
         .await;
-    let msgs = mensagens(&estado, &pr);
-    assert_eq!(msgs.len(), 1);
-    assert_eq!(msgs[0]["autor"], "nucleo");
-    assert!(
-        achar(&estado, "projetos", &pr).unwrap()["objetivo_inicial"]
-            .as_str()
-            .unwrap()
-            .is_empty()
-    );
+    let dev = painel
+        .agente(
+            "Dev",
+            r#"cat >/dev/null
+if test -f implementado; then
+    touch ajuste
+    echo ENTREGUE
+elif test -f iniciado; then
+    touch implementado
+    echo ENTREGUE
+else
+    touch iniciado
+    echo CONTINUAR
+fi"#,
+            json!({"funcao":"desenvolvedor"}),
+        )
+        .await;
+    for pelo_quadro in [false, true] {
+        let pasta = tempfile::tempdir().unwrap();
+        let pr = painel
+            .id(json!({"tipo":"salvar_projeto", "projeto":{
+                "id":"", "nome":"Entrega", "pasta":pasta.path(), "agentes":[coordenador,dev]
+            }}))
+            .await;
+        let tarefa = if pelo_quadro {
+            let tf = painel.tarefa(&pr, Some(&coordenador)).await;
+            painel.ok(json!({"tipo":"executar","tarefa":tf})).await;
+            Some(tf)
+        } else {
+            painel.ok(json!({"tipo":"enviar","projeto":pr,"canal":coordenador,"texto":"Implemente e teste"})).await;
+            None
+        };
+        let estado = painel
+            .esperar("revisão final", |e| respostas_prontas(e, &pr, 6))
+            .await;
+        assert!(pasta.path().join("ajuste").exists());
+        let msgs = mensagens(&estado, &pr);
+        let autores: Vec<_> = msgs
+            .iter()
+            .filter_map(|m| m["autor"].as_str())
+            .filter(|a| *a != "voce")
+            .collect();
+        assert_eq!(
+            autores,
+            [&coordenador, &dev, &dev, &coordenador, &dev, &coordenador]
+        );
+        assert!(
+            msgs.last().unwrap()["texto"]
+                .as_str()
+                .unwrap()
+                .contains("Validado")
+        );
+        if let Some(tf) = tarefa {
+            assert_eq!(
+                achar(&estado, "tarefas", &tf).unwrap()["status"],
+                "concluida"
+            );
+        }
+    }
 }
 
 #[tokio::test]
 async fn bloqueio_ou_resposta_sem_decisao_nao_conclui_a_tarefa() {
     let painel = painel().await;
     for (comando, tentativas) in [("echo BLOQUEADO", 1), ("echo incompleto", 2)] {
-        let ag = painel
-            .agente("Executor", comando, json!({"grupo":"chat"}))
-            .await;
-        let pr = painel.projeto("Impedimento", &[&ag], true).await;
+        let ag = painel.agente("Executor", comando, json!({})).await;
+        let pr = painel.projeto("Impedimento", &[&ag], false).await;
         let tf = painel.tarefa(&pr, Some(&ag)).await;
         painel.ok(json!({"tipo":"executar","tarefa":tf})).await;
         let estado = painel
@@ -1330,14 +1351,10 @@ async fn bloqueio_ou_resposta_sem_decisao_nao_conclui_a_tarefa() {
 async fn acao_enviar() {
     let p = painel().await;
     let ag = p
-        .agente(
-            "Conversador",
-            "sh -c 'cat; echo; echo ENTREGUE'",
-            json!({"grupo":"chat"}),
-        )
+        .agente("Conversador", "sh -c 'cat; echo; echo ENTREGUE'", json!({}))
         .await;
-    let fora = p.agente("De fora", "cat", json!({"grupo":"chat"})).await;
-    let pr = p.projeto("Projeto enviar", &[&ag], true).await;
+    let fora = p.agente("De fora", "cat", json!({})).await;
+    let pr = p.projeto("Projeto enviar", &[&ag], false).await;
 
     p.ok(json!({ "tipo": "enviar", "projeto": pr, "canal": "geral", "texto": "  olá equipe  " }))
         .await;
@@ -1427,10 +1444,8 @@ async fn acao_vincular_pasta() {
 #[tokio::test]
 async fn acao_parar() {
     let p = painel().await;
-    let ag = p
-        .agente("Demorado", "sleep 30", json!({"grupo":"chat"}))
-        .await;
-    let pr = p.projeto("Projeto parar", &[&ag], true).await;
+    let ag = p.agente("Demorado", "sleep 30", json!({})).await;
+    let pr = p.projeto("Projeto parar", &[&ag], false).await;
     p.recusa(
         json!({ "tipo": "parar", "projeto": pr, "agente": null }),
         "Nada em execução",
@@ -1475,8 +1490,8 @@ async fn acao_parar() {
 #[tokio::test]
 async fn acao_limpar_chat() {
     let p = painel().await;
-    let limpo = p.projeto("Chat a limpar", &[], true).await;
-    let outro = p.projeto("Chat preservado", &[], true).await;
+    let limpo = p.projeto("Chat a limpar", &[], false).await;
+    let outro = p.projeto("Chat preservado", &[], false).await;
     for pr in [&limpo, &outro] {
         p.ok(json!({ "tipo": "enviar", "projeto": pr, "canal": "geral", "texto": "oi" }))
             .await;
@@ -1491,16 +1506,10 @@ async fn acao_limpar_chat() {
 #[tokio::test]
 async fn acao_debate() {
     let p = painel().await;
-    let a1 = p
-        .agente("Debatedor 1", "cat", json!({"grupo":"chat"}))
-        .await;
-    let a2 = p
-        .agente("Debatedor 2", "cat", json!({"grupo":"chat"}))
-        .await;
-    let fora = p
-        .agente("Fora do debate", "cat", json!({"grupo":"chat"}))
-        .await;
-    let pr = p.projeto("Projeto debate", &[&a1, &a2], true).await;
+    let a1 = p.agente("Debatedor 1", "cat", json!({})).await;
+    let a2 = p.agente("Debatedor 2", "cat", json!({})).await;
+    let fora = p.agente("Fora do debate", "cat", json!({})).await;
+    let pr = p.projeto("Projeto debate", &[&a1, &a2], false).await;
 
     p.recusa(
         json!({ "tipo": "debate", "projeto": pr, "tema": " ", "participantes": [a1, a2], "rodadas": 1 }),
@@ -1645,7 +1654,7 @@ async fn acao_testar_agente() {
 #[tokio::test]
 async fn acao_verificar_ideias() {
     let p = painel().await;
-    let vazio = p.projeto("Verificar sem equipe", &[], true).await;
+    let vazio = p.projeto("Verificar sem equipe", &[], false).await;
     p.recusa(
         json!({ "tipo": "verificar_ideias", "projeto": vazio, "canal": "geral" }),
         "Adicione pelo menos um modelo",
@@ -1657,8 +1666,8 @@ async fn acao_verificar_ideias() {
     )
     .await;
 
-    let ag = p.agente("Revisor", "cat", json!({"grupo":"chat"})).await;
-    let pr = p.projeto("Projeto verificar", &[&ag], true).await;
+    let ag = p.agente("Revisor", "cat", json!({})).await;
+    let pr = p.projeto("Projeto verificar", &[&ag], false).await;
     p.ok(json!({ "tipo": "verificar_ideias", "projeto": pr, "canal": "geral" }))
         .await;
     let e = p

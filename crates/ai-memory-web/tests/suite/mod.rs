@@ -4,7 +4,6 @@
 
 mod documentation;
 mod estacao_acoes;
-mod estacao_kernel;
 mod graph;
 mod health;
 mod history_replay;

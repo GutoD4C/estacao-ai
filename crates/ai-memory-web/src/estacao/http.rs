@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use super::catalogo::auto_configurar;
 use super::consumo::configurar_statusline_claude;
 use super::estado::{
-    Agente, AvaliacaoAgente, Estacao, KernelConfig, Mensagem, NostrContato, NostrPerfil, PAPEIS,
-    Papel, Projeto, RelatorioKernel, Tarefa, TrocaLlmGeral, agente_pertence_a_projeto, agora,
-    eh_conversa, estacao, grupo_do_agente, limite_agentes_por_pessoa, papel,
+    Agente, AvaliacaoAgente, Estacao, Mensagem, NostrContato, NostrPerfil, PAPEIS, Papel, Projeto,
+    Tarefa, agente_pertence_a_projeto, agora, estacao, grupo_do_agente, limite_agentes_por_pessoa,
+    papel,
 };
 use super::execucao::{
     avaliar_com_mediador, enviar, executar_tarefa, iniciar_debate, verificar_ideias,
@@ -111,9 +111,6 @@ struct EstadoResposta<'a> {
     /// Modelos cuja CLI não foi encontrada no PATH do serviço.
     cli_ausente: Vec<String>,
     papeis: &'static [Papel],
-    kernel_config: &'a KernelConfig,
-    llm_trocas: &'a [TrocaLlmGeral],
-    kernel_relatorios: &'a [RelatorioKernel],
 }
 
 #[derive(Serialize)]
@@ -132,7 +129,6 @@ pub(crate) async fn api_estado(
     State(state): State<Arc<WebState>>,
     viewer: Option<axum::Extension<ai_memory_core::AuthorizedViewer>>,
 ) -> Response {
-    super::kernel_lua::iniciar_scheduler_kernel(Arc::clone(&state));
     let estado = estacao(&state).estado.lock().await.clone();
     let projetos = state
         .reader
@@ -212,9 +208,6 @@ pub(crate) async fn api_estado(
         memorias,
         cli_ausente,
         papeis: PAPEIS,
-        kernel_config: &estado.kernel_config,
-        llm_trocas: &estado.llm_trocas,
-        kernel_relatorios: &estado.kernel_relatorios,
     })
     .into_response()
 }
@@ -486,16 +479,6 @@ pub(crate) async fn api_acao(
                     if projeto.compartilhado_por.is_empty() {
                         projeto.compartilhado_por = atual.compartilhado_por;
                     }
-                    if projeto.unificado_de.is_empty() {
-                        projeto.unificado_de = atual.unificado_de;
-                    }
-                    if projeto.ultima_otimizacao_em == 0 {
-                        projeto.ultima_otimizacao_em = atual.ultima_otimizacao_em;
-                    }
-                    projeto.objetivo_inicial = atual.objetivo_inicial;
-                    projeto.nucleo = atual.nucleo;
-                    projeto.llm_metricas = atual.llm_metricas;
-                    projeto.llm_trocas = atual.llm_trocas;
                 }
                 if projeto.dono_npub.trim().is_empty() && !meu_npub.is_empty() {
                     projeto.dono_npub = meu_npub.clone();
@@ -570,9 +553,6 @@ pub(crate) async fn api_acao(
                 {
                     return Err("Modelo inexistente.".into());
                 }
-                if e.projeto(&tarefa.projeto).is_some_and(|p| !eh_conversa(p)) {
-                    tarefa.agente = None;
-                }
                 tarefa.atualizado = agora();
                 if let Some(atual) = e.tarefas.iter_mut().find(|t| t.id == tarefa.id) {
                     tarefa.status = atual.status.clone();
@@ -615,15 +595,6 @@ pub(crate) async fn api_acao(
                     && e.agente(a).is_none()
                 {
                     return Err("Modelo inexistente.".into());
-                }
-                if agente.is_some()
-                    && e.tarefas
-                        .iter()
-                        .find(|t| t.id == tarefa)
-                        .and_then(|t| e.projeto(&t.projeto))
-                        .is_some_and(|p| !eh_conversa(p))
-                {
-                    return Err("Tarefas do projeto são executadas pelo núcleo.".into());
                 }
                 let t = e
                     .tarefas

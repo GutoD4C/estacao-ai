@@ -6480,7 +6480,6 @@ async fn estacao_rotas_e_fluxo_completo() {
         "agente": {
             "id": "",
             "nome": "Modelo Teste",
-            "grupo": "chat",
             "modelo": "claude-sonnet-4-5",
             "papel": "Arquiteto",
             "fornecedor": "claude",
@@ -6499,7 +6498,6 @@ async fn estacao_rotas_e_fluxo_completo() {
         "projeto": {
             "id": "",
             "nome": "Projeto Teste",
-            "eh_chat": true,
             "descricao": "Teste integrado",
             "pasta": pasta_proj.to_string_lossy(),
             "agentes": [ag_id],
