@@ -18,6 +18,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
   - **Curadoria no backend e cores distintas**: filtra escopos temporários vazios (`scratch*`, `tmp*`, `teste*`, `images`), reduz ruído de handoffs/prompts repetitivos por escopo e elimina cores duplicadas entre categorias.
   - **Anti-colisão rótulo↔nó (`boxHitsCircle`)**: evita que rótulos cubram nós vizinhos ao escolher a melhor posição entre 4 candidatos.
 
+### Fixed & Security
+
+- **Segurança (`companions/estacao-ai-ts` e `companions/estacao-ai-desktop`)**: atualizado o override de `minimatch` para `^11.0.8` (zerando os alertas Dependabot #8/#10 e restaurando o CI verde em `npm audit`) e atualizado `cookie` (`0.18.2 → 0.18.3`, alerta #9).
+- **Otimização e confiabilidade na Estação**: pausado o loop 3D (`requestAnimationFrame`) quando a aba do navegador está oculta ([`estacao-3d.js`](crates/ai-memory-web/static/estacao-3d.js)), deduplicada a verificação de `cli_encontrada` no polling `/estacao/api/estado` ([`http.rs`](crates/ai-memory-web/src/estacao/http.rs)) e adotado nome temporário único para o instalador no auto-update Windows ([`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs)).
+
 ## [1.8.2] — 2026-12-02
 
 ### Changed

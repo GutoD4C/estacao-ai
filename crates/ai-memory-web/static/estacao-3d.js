@@ -2007,6 +2007,10 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
       function loop() {
         if (!alive) return;
         rafId = requestAnimationFrame(loop);
+        if (document.hidden) {
+          clock.getDelta();
+          return;
+        }
         var dt = Math.min(clock.getDelta(), 0.06);
         elapsed += dt;
         if (!paused) {

@@ -178,10 +178,15 @@ pub(crate) async fn api_estado(
             (k.as_str(), lista)
         })
         .collect();
+    let mut cli_cache: HashMap<&str, bool> = HashMap::new();
     let cli_ausente = estado
         .agentes
         .iter()
-        .filter(|a| !cli_encontrada(&a.comando))
+        .filter(|a| {
+            !*cli_cache
+                .entry(a.comando.as_str())
+                .or_insert_with(|| cli_encontrada(&a.comando))
+        })
         .map(|a| a.id.clone())
         .collect();
     let mensagens = estado

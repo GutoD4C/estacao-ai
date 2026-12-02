@@ -504,7 +504,8 @@ fn aplicar_exe_windows(
     state: Arc<WebState>,
 ) -> Result<(String, bool, Option<String>), String> {
     let nome_seguro = nome_arquivo_seguro(nome_arquivo)?;
-    let destino = std::env::temp_dir().join(&nome_seguro);
+    let sufixo = uuid::Uuid::new_v4().simple();
+    let destino = std::env::temp_dir().join(format!("estacao-update-{sufixo}-{nome_seguro}"));
     std::fs::write(&destino, exe_bytes).map_err(|e| format!("erro ao gravar instalador: {e}"))?;
     std::process::Command::new(&destino)
         .spawn()
