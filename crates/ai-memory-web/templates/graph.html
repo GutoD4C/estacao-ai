@@ -39,7 +39,7 @@
   <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#d97706"></span>Chats</span>
   <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#10b981"></span>Agentes</span>
   <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#8b5cf6"></span>Concluídas</span>
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#06b6d4"></span>Memória</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#0ea5e9"></span>Memória</span>
 </div>
 {% endif %}
 
@@ -55,7 +55,7 @@
     {% endfor %}
     {% for node in svg_nodes %}
     <a href="{{ node.href }}">
-      <g data-idx="{{ loop.index0 }}" data-href="{{ node.href }}" data-label="{{ node.label }}" data-tooltip="{{ node.tooltip }}" data-color="{{ node.color }}" data-kind="{{ node.kind }}">
+      <g data-idx="{{ loop.index0 }}" data-href="{{ node.href }}" data-label="{{ node.label }}" data-tooltip="{{ node.tooltip }}" data-color="{{ node.color }}" data-kind="{{ node.kind }}" data-group="{{ node.group }}">
         <title>{{ node.tooltip }}</title>
         <circle cx="{{ node.x }}" cy="{{ node.y }}" r="13" fill="{{ node.color }}" stroke="#ffffff" stroke-width="2" />
         <text x="{{ node.x }}" y="{{ node.label_y }}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">{{ node.label }}</text>

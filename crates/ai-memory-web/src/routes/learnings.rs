@@ -63,9 +63,9 @@ pub(crate) fn classify_learning_kind(path: &str) -> (&'static str, &'static str)
     } else if path.starts_with("concepts/") {
         ("Conceito", "#06b6d4")
     } else if path.starts_with("sessions/") {
-        ("Sessão", "#10b981")
+        ("Sessão", "#64748b")
     } else {
-        ("Nota", "#3b82f6")
+        ("Nota", "#60a5fa")
     }
 }
 
@@ -123,7 +123,7 @@ fn extract_signal(
         "rule" => ("Regra", "#f43f5e"),
         "decision" => ("Decisão", "#8b5cf6"),
         "gotcha" => ("Alerta", "#f59e0b"),
-        "learning" => ("Aprendizado", "#06b6d4"),
+        "learning" => ("Aprendizado", "#14b8a6"),
         "user-prompt" => ("Prompt", "#ec4899"),
         _ => ("Atividade", "#64748b"),
     };

@@ -153,6 +153,50 @@ async fn render_global(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+fn is_scratch_project_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower == "scratch"
+        || lower.starts_with("scratch-")
+        || lower.starts_with("scratch_")
+        || lower == "tmp"
+        || lower.starts_with("tmp-")
+        || lower.starts_with("tmp_")
+        || lower == "temp"
+        || lower.starts_with("temp-")
+        || lower == "teste"
+        || lower.starts_with("teste-")
+        || lower == "test"
+        || lower == "images"
+        || lower.len() <= 2
+}
+
+fn scope_durable_page_count(scope: &crate::routes::learnings::ScopeLearnings) -> usize {
+    scope
+        .pages
+        .iter()
+        .filter(|pg| !pg.path.starts_with("sessions/") && !pg.path.starts_with("_lint/"))
+        .count()
+}
+
+fn should_skip_noise_scope(
+    scope: &crate::routes::learnings::ScopeLearnings,
+    linked_scopes: &BTreeSet<String>,
+) -> bool {
+    let key = format!("{}/{}", scope.workspace, scope.project);
+    if linked_scopes.contains(&key) {
+        return false;
+    }
+    let durable_pages = scope_durable_page_count(scope);
+    if durable_pages > 0 {
+        return false;
+    }
+    is_scratch_project_name(&scope.project)
+        || (scope.page_count == 0
+            && scope.handoff_count == 0
+            && scope.signals.is_empty()
+            && scope.observation_count == 0)
+}
+
 async fn build_estacao_graph(
     state: &WebState,
     _viewer: Option<ai_memory_core::UserId>,
@@ -164,6 +208,7 @@ async fn build_estacao_graph(
         href: String,
         color: &'static str,
         kind: &'static str,
+        group: String,
     }
     fn add_node(
         raw_nodes: &mut Vec<RawNode>,
@@ -183,10 +228,22 @@ async fn build_estacao_graph(
     let mut raw_nodes: Vec<RawNode> = Vec::new();
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut raw_edges: Vec<(usize, usize)> = Vec::new();
+    let mut linked_scopes: BTreeSet<String> = BTreeSet::new();
 
     {
         let est = estacao(state);
         let e = est.estado.lock().await;
+        let mut projeto_group_by_id: BTreeMap<String, String> = BTreeMap::new();
+        for p in e.projetos.iter().take(14) {
+            let mem_trim = p.memoria.trim();
+            let grp = if !mem_trim.is_empty() && mem_trim.contains('/') {
+                linked_scopes.insert(mem_trim.to_owned());
+                mem_trim.to_owned()
+            } else {
+                p.nome.clone()
+            };
+            projeto_group_by_id.insert(p.id.clone(), grp);
+        }
         for ag in e.agentes.iter().take(16) {
             add_node(
                 &mut raw_nodes,
@@ -198,11 +255,16 @@ async fn build_estacao_graph(
                     href: "modelos".into(),
                     color: "#10b981",
                     kind: "Agente",
+                    group: String::new(),
                 },
             );
         }
         for p in e.projetos.iter().take(14) {
             let is_chat = eh_conversa(p);
+            let group = projeto_group_by_id
+                .get(&p.id)
+                .cloned()
+                .unwrap_or_else(|| p.nome.clone());
             let p_idx = add_node(
                 &mut raw_nodes,
                 &mut index,
@@ -217,6 +279,7 @@ async fn build_estacao_graph(
                     },
                     color: if is_chat { "#d97706" } else { "#2563eb" },
                     kind: if is_chat { "Chat" } else { "Projeto" },
+                    group: group.clone(),
                 },
             );
             for ag_id in &p.agentes {
@@ -235,8 +298,9 @@ async fn build_estacao_graph(
                         label: format!("{ws}/{proj}"),
                         tooltip: format!("Memória ligada: {ws}/{proj}"),
                         href: graph_href(ws, proj),
-                        color: "#06b6d4",
+                        color: "#0ea5e9",
                         kind: "Memória",
+                        group,
                     },
                 );
                 raw_edges.push((p_idx, m_idx));
@@ -248,6 +312,10 @@ async fn build_estacao_graph(
             .filter(|t| t.status == "concluida")
             .take(12)
         {
+            let group = projeto_group_by_id
+                .get(&t.projeto)
+                .cloned()
+                .unwrap_or_default();
             let t_idx = add_node(
                 &mut raw_nodes,
                 &mut index,
@@ -256,8 +324,9 @@ async fn build_estacao_graph(
                     label: t.titulo.clone(),
                     tooltip: format!("Tarefa concluída: {}", t.titulo),
                     href: format!("projetos/{}", encode_segment(&t.projeto)),
-                    color: "#8b5cf6",
+                    color: "#a855f7",
                     kind: "Concluída",
+                    group,
                 },
             );
             if let Some(&p_idx) = index.get(&format!("pr:{}", t.projeto)) {
@@ -271,11 +340,32 @@ async fn build_estacao_graph(
         }
     }
 
-    // Inclui todos os projetos capturados na máquina (páginas, regras, agentes externos, handoffs e sinais)
-    const MAX_GRAPH_NODES: usize = 190;
+    // Prioriza projetos com memória durável ou ligados à Estação; remove escopos temporários vazios.
+    const MAX_GRAPH_NODES: usize = 150;
     let mut included_pages: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+    let mut curated_scopes: Vec<&crate::routes::learnings::ScopeLearnings> = learnings
+        .iter()
+        .filter(|scope| !should_skip_noise_scope(scope, &linked_scopes))
+        .collect();
+    curated_scopes.sort_by(|a, b| {
+        let ka = format!("{}/{}", a.workspace, a.project);
+        let kb = format!("{}/{}", b.workspace, b.project);
+        let key_a = (
+            linked_scopes.contains(&ka),
+            scope_durable_page_count(a),
+            a.page_count,
+            a.latest_activity_us,
+        );
+        let key_b = (
+            linked_scopes.contains(&kb),
+            scope_durable_page_count(b),
+            b.page_count,
+            b.latest_activity_us,
+        );
+        key_b.cmp(&key_a)
+    });
 
-    for scope in learnings {
+    for scope in curated_scopes {
         if raw_nodes.len() >= MAX_GRAPH_NODES {
             break;
         }
@@ -295,8 +385,9 @@ async fn build_estacao_graph(
                 label: scope_key.clone(),
                 tooltip,
                 href: graph_href(&scope.workspace, &scope.project),
-                color: "#06b6d4",
+                color: "#0ea5e9",
                 kind: "Memória",
+                group: scope_key.clone(),
             },
         );
 
@@ -311,14 +402,32 @@ async fn build_estacao_graph(
                     href: project_href(&scope.workspace, &scope.project),
                     color: "#10b981",
                     kind: "Agente",
+                    group: String::new(),
                 },
             );
             raw_edges.push((scope_idx, ag_idx));
         }
 
+        let mut durable_added = 0usize;
+        let mut session_added = 0usize;
         for pg in &scope.pages {
             if raw_nodes.len() >= MAX_GRAPH_NODES {
                 break;
+            }
+            if pg.path.starts_with("_lint/") {
+                continue;
+            }
+            let is_session = pg.path.starts_with("sessions/");
+            if is_session {
+                if session_added >= 1 {
+                    continue;
+                }
+                session_added += 1;
+            } else {
+                if durable_added >= 5 {
+                    continue;
+                }
+                durable_added += 1;
             }
             let (kind, color) = classify_learning_kind(&pg.path);
             let pg_idx = add_node(
@@ -331,6 +440,7 @@ async fn build_estacao_graph(
                     href: page_href(&scope.workspace, &scope.project, &pg.path),
                     color,
                     kind,
+                    group: scope_key.clone(),
                 },
             );
             included_pages.insert(
@@ -344,14 +454,13 @@ async fn build_estacao_graph(
             raw_edges.push((scope_idx, pg_idx));
         }
 
-        for (i, h) in scope.handoffs.iter().take(3).enumerate() {
-            if raw_nodes.len() >= MAX_GRAPH_NODES {
-                break;
-            }
+        if let Some(h) = scope.handoffs.iter().find(|h| !h.summary.trim().is_empty())
+            && raw_nodes.len() < MAX_GRAPH_NODES
+        {
             let h_idx = add_node(
                 &mut raw_nodes,
                 &mut index,
-                format!("ho:{scope_key}:{}:{i}", h.created_at),
+                format!("ho:{scope_key}:{}", h.created_at),
                 RawNode {
                     label: h.summary.clone(),
                     tooltip: format!("[Handoff · {}] {} ({scope_key})", h.from_agent, h.summary),
@@ -361,17 +470,29 @@ async fn build_estacao_graph(
                     ),
                     color: "#f97316",
                     kind: "Handoff",
+                    group: scope_key.clone(),
                 },
             );
             raw_edges.push((scope_idx, h_idx));
-            if let Some(&ag_idx) = index.get(&format!("agext:{}", h.from_agent.to_lowercase())) {
-                raw_edges.push((ag_idx, h_idx));
-            }
         }
 
-        for (i, sig) in scope.signals.iter().take(4).enumerate() {
+        let mut durable_sig_added = 0usize;
+        let mut prompt_sig_added = 0usize;
+        for (i, sig) in scope.signals.iter().enumerate() {
             if raw_nodes.len() >= MAX_GRAPH_NODES {
                 break;
+            }
+            let is_prompt = sig.kind == "Prompt" || sig.kind == "Atividade";
+            if is_prompt {
+                if durable_added > 0 || durable_sig_added > 0 || prompt_sig_added >= 1 {
+                    continue;
+                }
+                prompt_sig_added += 1;
+            } else {
+                if durable_sig_added >= 2 {
+                    continue;
+                }
+                durable_sig_added += 1;
             }
             let s_idx = add_node(
                 &mut raw_nodes,
@@ -394,14 +515,10 @@ async fn build_estacao_graph(
                     ),
                     color: sig.color,
                     kind: sig.kind,
+                    group: scope_key.clone(),
                 },
             );
             raw_edges.push((scope_idx, s_idx));
-            if !sig.agent.is_empty()
-                && let Some(&ag_idx) = index.get(&format!("agext:{}", sig.agent.to_lowercase()))
-            {
-                raw_edges.push((ag_idx, s_idx));
-            }
         }
     }
 
@@ -463,6 +580,7 @@ async fn build_estacao_graph(
                 label_y: (y + 22.0).round() as i32,
                 color: n.color,
                 kind: n.kind,
+                group: n.group.to_owned(),
             }
         })
         .collect();
@@ -562,6 +680,7 @@ fn build_project_scope_graph(
         label: String,
         color: &'static str,
         kind: &'static str,
+        group: &'static str,
     }
 
     let mut nodes: Vec<LocalNode> = Vec::new();
@@ -570,12 +689,18 @@ fn build_project_scope_graph(
         let idx = nodes.len();
         page_index.insert(node.path.as_str(), idx);
         let (kind, color) = classify_learning_kind(&node.path);
+        let group = if kind == "Sessão" {
+            "Sessões e Handoffs"
+        } else {
+            "Conhecimento"
+        };
         nodes.push(LocalNode {
             href: page_href(workspace, project, &node.path),
             tooltip: format!("[{kind}] {} — {}", node.title, node.path),
             label: node.title.clone(),
             color,
             kind,
+            group,
         });
     }
 
@@ -585,8 +710,9 @@ fn build_project_scope_graph(
         href: proj_href.clone(),
         tooltip: format!("Projeto: {workspace}/{project}"),
         label: format!("{workspace}/{project}"),
-        color: "#06b6d4",
+        color: "#0ea5e9",
         kind: "Projeto",
+        group: "Núcleo",
     });
 
     let mut agent_index: BTreeMap<String, usize> = BTreeMap::new();
@@ -600,6 +726,7 @@ fn build_project_scope_graph(
             label: ag.clone(),
             color: "#10b981",
             kind: "Agente",
+            group: "Núcleo",
         });
         raw_edges.push((hub_idx, idx));
     }
@@ -627,8 +754,9 @@ fn build_project_scope_graph(
                     href: proj_href.clone(),
                     tooltip: format!("Entidade / conceito: {ent_name}"),
                     label: ent_name.clone(),
-                    color: "#06b6d4",
+                    color: "#14b8a6",
                     kind: "Entidade",
+                    group: "Entidades",
                 });
                 idx
             });
@@ -636,7 +764,7 @@ fn build_project_scope_graph(
         }
     }
 
-    for h in handoffs.iter().take(12) {
+    for h in handoffs.iter().take(8) {
         let idx = nodes.len();
         nodes.push(LocalNode {
             href: format!("{proj_href}?tab=sessions"),
@@ -644,6 +772,7 @@ fn build_project_scope_graph(
             label: h.summary.clone(),
             color: "#f97316",
             kind: "Handoff",
+            group: "Sessões e Handoffs",
         });
         raw_edges.push((hub_idx, idx));
         if let Some(&ag_idx) = agent_index.get(&h.from_agent.to_lowercase()) {
@@ -651,8 +780,13 @@ fn build_project_scope_graph(
         }
     }
 
-    for sig in signals.iter().take(18) {
+    for sig in signals.iter().take(12) {
         let idx = nodes.len();
+        let group = if sig.kind == "Prompt" || sig.kind == "Atividade" {
+            "Sessões e Handoffs"
+        } else {
+            "Conhecimento"
+        };
         nodes.push(LocalNode {
             href: format!("{proj_href}?tab=sessions"),
             tooltip: format!(
@@ -667,6 +801,7 @@ fn build_project_scope_graph(
             label: sig.title.clone(),
             color: sig.color,
             kind: sig.kind,
+            group,
         });
         raw_edges.push((hub_idx, idx));
         if !sig.agent.is_empty()
@@ -691,6 +826,7 @@ fn build_project_scope_graph(
                 label_y: (y + 22.0).round() as i32,
                 color: n.color,
                 kind: n.kind,
+                group: n.group.to_owned(),
             }
         })
         .collect();
@@ -760,6 +896,7 @@ fn aggregate_projects(
                 label_y: (y + 22.0).round() as i32,
                 color: "#2563eb",
                 kind: "Projeto",
+                group: String::new(),
             }
         })
         .collect();
@@ -819,6 +956,7 @@ fn layout_pages(
                 label_y: (y + 22.0).round() as i32,
                 color,
                 kind,
+                group: String::new(),
             }
         })
         .collect();
@@ -905,5 +1043,56 @@ mod tests {
             25
         );
         assert!(truncate_label("abcdefghijklmnopqrstuvwxyz", 24).ends_with('…'));
+    }
+
+    #[test]
+    fn scratch_scope_filter_drops_temporary_empty_projects_and_keeps_durable_ones() {
+        use crate::routes::learnings::{LearnedPage, ScopeLearnings};
+
+        let make_scope = |project: &str, pages: Vec<&str>, obs: u64| ScopeLearnings {
+            workspace: "default".into(),
+            project: project.into(),
+            pasta: String::new(),
+            agentes: vec!["Codex".into()],
+            page_count: pages.len() as u64,
+            observation_count: obs,
+            session_count: 1,
+            handoff_count: 0,
+            latest_activity_us: 100,
+            pages: pages
+                .into_iter()
+                .map(|p| LearnedPage {
+                    path: p.into(),
+                    title: p.into(),
+                    excerpt: String::new(),
+                    updated_at: 100,
+                    kind: "Nota",
+                })
+                .collect(),
+            handoffs: Vec::new(),
+            signals: Vec::new(),
+        };
+
+        let linked = BTreeSet::from(["default/scratch-linked".to_owned()]);
+        assert!(should_skip_noise_scope(
+            &make_scope("scratch-2026-12-01", vec!["sessions/1.md"], 15),
+            &linked
+        ));
+        assert!(should_skip_noise_scope(
+            &make_scope("fa", vec![], 12),
+            &linked
+        ));
+        assert!(!should_skip_noise_scope(
+            &make_scope("scratch-2026-12-01", vec!["decisions/d1.md"], 15),
+            &linked
+        ));
+        assert!(!should_skip_noise_scope(
+            &make_scope("scratch-linked", vec![], 1),
+            &linked
+        ));
+        assert!(!should_skip_noise_scope(
+            &make_scope("portaria", vec!["concepts/c1.md"], 20),
+            &linked
+        ));
     }
 }

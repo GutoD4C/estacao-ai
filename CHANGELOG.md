@@ -8,6 +8,16 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.3] — 2026-12-02
+
+### Changed
+
+- **Grafo de conhecimento estruturado em clusters por projeto e sem poluição visual** ([`graph.rs`](crates/ai-memory-web/src/routes/graph.rs), [`learnings.rs`](crates/ai-memory-web/src/routes/learnings.rs), [`templates.rs`](crates/ai-memory-web/src/templates.rs), [`graph.html`](crates/ai-memory-web/templates/graph.html), [`estacao-grafo.js`](crates/ai-memory-web/static/estacao-grafo.js)):
+  - **Agrupamento por projeto (`data-group`)** com 3 modos de visualização (`⊞ Clusters`, `◎ Neural` e `⫶ Hierarquia`), separando cada projeto em uma ilha com halo e título próprio e mantendo `Agente`s compartilhados em ponte superior.
+  - **Filtro inteligente `✦ Essencial` vs `◈ Mostrar tudo`**: oculta categorias efêmeras (`Prompt`, `Sessão`, `Atividade`, `Handoff`) por padrão em grafos densos, exibe contadores por categoria e adiciona seletor rápido de projeto/grupo + botão para isolar um grupo no inspetor.
+  - **Curadoria no backend e cores distintas**: filtra escopos temporários vazios (`scratch*`, `tmp*`, `teste*`, `images`), reduz ruído de handoffs/prompts repetitivos por escopo e elimina cores duplicadas entre categorias.
+  - **Anti-colisão rótulo↔nó (`boxHitsCircle`)**: evita que rótulos cubram nós vizinhos ao escolher a melhor posição entre 4 candidatos.
+
 ## [1.8.2] — 2026-12-02
 
 ### Changed
