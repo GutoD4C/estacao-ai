@@ -17,3 +17,6 @@
 88a1fe084ebf8716becbb8f3377a7828ee88fa9c:tests/fixtures/sanitizer_vectors.json:private-key:54
 88a1fe084ebf8716becbb8f3377a7828ee88fa9c:tests/fixtures/sanitizer_vectors.json:private-key:67
 88a1fe084ebf8716becbb8f3377a7828ee88fa9c:tests/fixtures/sanitizer_vectors.json:private-key:90
+
+# xterm.js 6.0.0: exports FourKeyMap/TwoKeyMap and SequencerByKey/Sequencer are class names, not credentials.
+5009a3d91247db7893f8e4318e9910253c96177b:crates/ai-memory-web/static/vendor/xterm.min.js:generic-api-key:1
