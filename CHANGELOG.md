@@ -8,6 +8,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.13] — 2026-12-03
+
 ### Fixed
 
 - Corrigido o erro 403 ao listar terminais e conectar o stream PTY: ambas as requisições passaram a enviar o cabeçalho da interface exigido pelo servidor, preservando as verificações de origem e administrador. (#24)
