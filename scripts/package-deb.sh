@@ -83,17 +83,88 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
 fi
 
-# Remove cópias antigas em espaço de usuário e atualiza o atalho de cada usuário real.
+# Substituição literal (sem regex) preservando dono e permissões, evitando
+# deixar hooks/MCP apontando para binários removidos em ~/.local/bin.
+migrar_caminho_arquivo() {
+  arquivo="$1"
+  antigo="$2"
+  novo="$3"
+  [ -f "$arquivo" ] && [ ! -L "$arquivo" ] || return 0
+  grep -Fq -- "$antigo" "$arquivo" 2>/dev/null || return 0
+  tmp="${arquivo}.estacao-migrate.$$"
+  if awk -v old="$antigo" -v rep="$novo" '
+    BEGIN { olen = length(old) }
+    {
+      out = ""
+      s = $0
+      while ((idx = index(s, old)) > 0) {
+        out = out substr(s, 1, idx - 1) rep
+        s = substr(s, idx + olen)
+      }
+      print out s
+    }
+  ' "$arquivo" > "$tmp"; then
+    chown --reference="$arquivo" "$tmp" 2>/dev/null || true
+    chmod --reference="$arquivo" "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$arquivo"
+  else
+    rm -f -- "$tmp"
+  fi
+}
+
+migrar_configs_usuario() {
+  casa="$1"
+  for cfg in \
+    "$casa/.gemini/config/hooks.json" \
+    "$casa/.gemini/settings.json" \
+    "$casa/.codex/hooks.json" \
+    "$casa/.codex/config.toml" \
+    "$casa/.claude/settings.json" \
+    "$casa/.claude.json" \
+    "$casa/.cursor/hooks.json" \
+    "$casa/.cursor/mcp.json" \
+    "$casa/.qwen/settings.json" \
+    "$casa/.factory/hooks.json" \
+    "$casa/.codebuddy/settings.json" \
+    "$casa/.grok/hooks/estacao-ai.json" \
+    "$casa/.config/opencode/plugins/estacao-ai.ts" \
+    "$casa/.config/opencode/plugins/estacao-ai-opencode2.ts" \
+    "$casa/.config/estacao-ai/config.toml" \
+    "$casa/.gemini/antigravity/mcp/estacao-ai" \
+    "$casa/.gemini/antigravity/mcp/estacao-ai.json" \
+    "$casa/.gemini/antigravity-cli/mcp/estacao-ai" \
+    "$casa/.gemini/antigravity-cli/mcp/estacao-ai.json"
+  do
+    [ -f "$cfg" ] && [ ! -L "$cfg" ] || continue
+    migrar_caminho_arquivo "$cfg" "$casa/.local/lib/estacao-ai/estacao-ai" "/usr/bin/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "$casa/.local/lib/estacao-ai/scripts/" "/usr/lib/estacao-ai/scripts/"
+    migrar_caminho_arquivo "$cfg" "$casa/.local/lib/estacao-ai/hooks/" "/usr/lib/estacao-ai/hooks/"
+    migrar_caminho_arquivo "$cfg" "$casa/.local/bin/estacao-ai" "/usr/bin/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "$casa/.cargo/bin/estacao-ai" "/usr/bin/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "$casa/bin/estacao-ai" "/usr/bin/estacao-ai"
+    # Cursor escapa `/` como `\/` em hooks.json.
+    casa_esc="$(printf '%s' "$casa" | sed 's|/|\\/|g')"
+    migrar_caminho_arquivo "$cfg" "${casa_esc}\/.local\/lib\/estacao-ai\/estacao-ai" "\/usr\/bin\/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "${casa_esc}\/.local\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "${casa_esc}\/.cargo\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "${casa_esc}\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
+  done
+}
+
+# Remove cópias antigas em espaço de usuário, migra hooks/MCP para /usr/bin/estacao-ai
+# e atualiza o atalho de cada usuário real.
 getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
   case "$uid" in ''|*[!0-9]*) continue ;; esac
   [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$casa" ] || continue
 
-  # Encerra serviços ou processos antigos em espaço de usuário que conflitem com /usr/bin/estacao-ai.
+  # Encerra serviços ou processos antigos em espaço de usuário (nunca /usr/bin/estacao-ai).
   if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
     runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop ai-memory.service >/dev/null 2>&1 || true
     unit_usuario="$casa/.config/systemd/user/estacao-ai.service"
     if [ -e "$unit_usuario" ] || [ -L "$unit_usuario" ]; then
-      if grep -qE '/\.local/|/\.cargo/|/bin/estacao-ai' "$unit_usuario" 2>/dev/null; then
+      if grep -Fq "$casa/.local/" "$unit_usuario" 2>/dev/null \
+        || grep -Fq "$casa/.cargo/" "$unit_usuario" 2>/dev/null \
+        || grep -Fq "$casa/bin/" "$unit_usuario" 2>/dev/null; then
         runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop estacao-ai.service >/dev/null 2>&1 || true
         rm -f -- "$unit_usuario" "$casa/.config/systemd/user/default.target.wants/estacao-ai.service"
       fi
@@ -102,7 +173,11 @@ getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
     runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
 
-  pkill -u "$uid" -f "/\.local/(bin|lib/estacao-ai|lib/ai-memory)|/\.cargo/bin/(estacao-ai|ai-memory)|/bin/(estacao-ai|ai-memory)" >/dev/null 2>&1 || true
+  pkill -u "$uid" -f "$casa/\.local/(bin|lib/estacao-ai|lib/ai-memory)|$casa/\.cargo/bin/(estacao-ai|ai-memory)|$casa/bin/(estacao-ai|ai-memory)" >/dev/null 2>&1 || true
+
+  # Migra referências de hooks/MCP antes de remover os binários sombra em espaço de usuário,
+  # evitando exit 127 em Antigravity, Codex, Claude Code, Gemini, Cursor e demais agentes.
+  migrar_configs_usuario "$casa"
 
   # Remove binários antigos em espaço de usuário sem tocar em ~/.local/share/estacao-ai (dados do usuário).
   for dir_bin in "$casa/.local/bin" "$casa/.cargo/bin" "$casa/bin"; do
@@ -128,6 +203,37 @@ getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
 done
 EOF
 chmod 0755 "${STAGE_DIR}/DEBIAN/postinst"
+
+cat > "${STAGE_DIR}/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+
+# Na remoção ou expurgo do pacote (nunca em upgrade), remove hooks, MCP, skills
+# e serviço de usuário apontando para /usr/bin/estacao-ai, preservando os dados
+# do usuário em ~/.local/share/estacao-ai.
+case "$1" in
+  remove|purge)
+    getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
+      case "$uid" in ''|*[!0-9]*) continue ;; esac
+      [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$casa" ] || continue
+
+      if [ -x /usr/bin/estacao-ai ]; then
+        if [ -S "/run/user/$uid/bus" ]; then
+          runuser -u "$nome" -- env HOME="$casa" XDG_RUNTIME_DIR="/run/user/$uid" /usr/bin/estacao-ai uninstall --apply --yes >/dev/null 2>&1 || true
+        else
+          runuser -u "$nome" -- env HOME="$casa" /usr/bin/estacao-ai uninstall --apply --yes >/dev/null 2>&1 || true
+        fi
+      fi
+      if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
+        runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user disable --now estacao-ai.service >/dev/null 2>&1 || true
+      fi
+      rm -f -- "$casa/.local/share/estacao-ai/.auto-setup-v1" 2>/dev/null || true
+    done
+    ;;
+esac
+exit 0
+EOF
+chmod 0755 "${STAGE_DIR}/DEBIAN/prerm"
 
 DEB_FILE="${OUT_DIR}/estacao-ai_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group "${STAGE_DIR}" "${DEB_FILE}"

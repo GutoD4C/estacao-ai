@@ -250,7 +250,7 @@ async function main() {
   // The Nostr case uses its own signed invite fixture and does not open the usage dashboard.
   if (selectedCase !== 'nostr-invites') await until(async () => {
     const response = await request('/web/w/team/app');return (await response.text()).includes('Captured calls</span><strong>5</strong>');
-  }, 'Hook reports never reached the real server');
+  }, 'Hook reports never reached the real server', 25000);
   const profile = path.join(artifacts, 'chromium');
   launch(browserBinary, ['--headless', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], env, 'browser.log');
   const active = path.join(profile, 'DevToolsActivePort');await until(() => fs.existsSync(active), 'Chromium did not start');

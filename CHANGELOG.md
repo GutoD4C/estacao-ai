@@ -8,6 +8,22 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.12] — 2026-12-03
+
+### Fixed
+
+- **Compilação Windows restaurada e truncamento UTF-8 seguro no atualizador** ([`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs)):
+  - Corrigidos os imports de `std::path::{Path, PathBuf}` que estavam restritos a `unix`/`linux` e quebravam o build MSVC (`windows-installer.yml` e `windows cross-build`).
+  - Restrito `substituir_binario_atomico` a `target_os = "linux"` para evitar alerta `dead_code` em macOS sob `-D warnings`.
+  - Corrigido o truncamento de notas de release em `montar_info` para respeitar limites de caracteres UTF-8 (`chars().take(1200)`) sem risco de pânico em textos em português.
+- **Migração segura de hooks/MCP e desinstalação limpa sem quebrar agentes de IA** ([`package-deb.sh`](scripts/package-deb.sh), [`installer.iss`](packaging/windows/installer.iss), [`app.rs`](crates/ai-memory-cli/src/commands/app.rs)):
+  - `.deb` `DEBIAN/postinst`: antes de remover binários sombra em `~/.local/bin`, `~/.local/lib/estacao-ai`, `~/.cargo/bin` e `~/bin`, migra automaticamente todas as referências em arquivos de hooks/MCP (Antigravity, Codex, Claude Code, Gemini, Cursor, Qwen, Factory Droid, CodeBuddy, Grok, OpenCode) para `/usr/bin/estacao-ai` e `/usr/lib/estacao-ai/`, eliminando falhas `exit status 127` nos agentes.
+  - `.deb` `DEBIAN/postinst`: restringido o filtro de `pkill` e da unidade systemd apenas a caminhos em espaço de usuário (nunca afetando `/usr/bin/estacao-ai`).
+  - `.deb` `DEBIAN/prerm` e Windows `[UninstallRun]`: ao desinstalar o pacote (sem afetar upgrades), executa `estacao-ai uninstall --apply --yes` para remover hooks, MCP, skills e serviço de usuário sem deixar hooks órfãos e preservando os dados do usuário.
+  - `estacao-ai app`: `.auto-setup-v1` agora registra o caminho canônico do executável instalado e refaz a sincronização idempotente (`setup --yes`) caso o executável mude de local.
+- **Estabilidade do teste E2E de mutação do painel web** ([`web_dashboard_browser.mjs`](tests/e2e/web_dashboard_browser.mjs)):
+  - Ampliado de 12s para 25s o tempo de espera inicial pelos relatórios de hook na inicialização do servidor debug em CI.
+
 ## [1.8.11] — 2026-12-03
 
 ### Fixed

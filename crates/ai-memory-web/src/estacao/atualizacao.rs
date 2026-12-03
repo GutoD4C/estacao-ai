@@ -4,10 +4,7 @@
 //! compara com `CARGO_PKG_VERSION` e, quando o usuário solicita, baixa o artefato
 //! oficial da release, valida o `SHA256SUMS.txt` e aplica a atualização.
 
-#[cfg(unix)]
-use std::path::Path;
-#[cfg(target_os = "linux")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -234,8 +231,9 @@ fn montar_info(rel: &GithubRelease) -> InfoAtualizacao {
         titulo: rel.name.clone().filter(|s| !s.trim().is_empty()),
         notas: rel.body.clone().map(|b| {
             let trimmed = b.trim();
-            if trimmed.len() > 1200 {
-                format!("{}…", &trimmed[..1200])
+            if trimmed.chars().count() > 1200 {
+                let prefix: String = trimmed.chars().take(1200).collect();
+                format!("{prefix}…")
             } else {
                 trimmed.to_owned()
             }
@@ -324,7 +322,7 @@ async fn baixar_bytes_limitado(client: &reqwest::Client, url: &str) -> Result<Ve
     Ok(bytes.to_vec())
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn substituir_binario_atomico(novo_bin: &Path, destino: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1202,5 +1200,21 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[test]
+    fn montar_info_trunca_notas_multibyte_utf8_sem_panico() {
+        let rel = GithubRelease {
+            tag_name: "estacao-9.9.9".into(),
+            name: Some("Estação I.A 9.9.9".into()),
+            body: Some("çãé—".repeat(400)),
+            html_url: None,
+            published_at: None,
+            assets: Vec::new(),
+        };
+        let info = montar_info(&rel);
+        let notas = info.notas.expect("notas");
+        assert!(notas.ends_with('…'));
+        assert_eq!(notas.chars().count(), 1201);
     }
 }

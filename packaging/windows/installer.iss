@@ -2,7 +2,7 @@
 ; Instala e configura tudo automaticamente (MCP, hooks, skills, serviço de login,
 ; modelos locais e atalhos na Área de Trabalho / Menu Iniciar) sem precisar de comandos.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.8.11"
+  #define MyAppVersion "1.8.12"
 #endif
 
 [Setup]
@@ -64,6 +64,11 @@ Name: "{autodesktop}\Estação-ai"; Filename: "{app}\estacao-ai.exe"; Parameters
 [Run]
 ; O iniciador configura a primeira execução e abre a Estação I.A em uma guia do navegador padrão.
 Filename: "{app}\estacao-ai.exe"; Parameters: "app"; Description: "Abrir Estação I.A no navegador"; Flags: nowait postinstall skipifsilent runhidden
+
+[UninstallRun]
+; Remove hooks, MCP, skills e entrada de login antes de remover o executável,
+; evitando hooks quebrados em Antigravity, Codex, Claude Code, Gemini etc. (preserva dados).
+Filename: "{app}\estacao-ai.exe"; Parameters: "uninstall --apply --yes"; Flags: runhidden; RunOnceId: "EstacaoAiUninstallWiring"
 
 [Code]
 var

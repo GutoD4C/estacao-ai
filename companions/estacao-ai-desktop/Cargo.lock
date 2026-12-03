@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "estacao-ai-desktop"
-version = "1.8.11"
+version = "1.8.12"
 dependencies = [
  "anyhow",
  "serde_json",
