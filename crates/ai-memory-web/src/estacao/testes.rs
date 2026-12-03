@@ -5,7 +5,7 @@ fn robos_preservam_avatares_de_perfis_contatos_e_agentes_antigos() {
     let antigo = serde_json::json!({
         "nostr_perfil": {"raca_cachorro": "husky", "apelido": "Operador"},
         "nostr_contatos": [{"npub": "contato", "raca_cachorro": "poodle"}],
-        "agentes": [{"id": "a1", "nome": "Agente", "raca_cachorro": "golden"}]
+        "agentes": [{"id": "a1", "nome": "Agente", "comando": "codex", "raca_cachorro": "golden"}]
     });
     let estado: super::estado::Estado = serde_json::from_value(antigo).unwrap();
     assert_eq!(estado.nostr_perfil.modelo_robo, "husky");
