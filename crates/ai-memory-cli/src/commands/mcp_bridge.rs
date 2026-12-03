@@ -576,6 +576,9 @@ async fn run_inbox_channel(
 /// own, and without one the first `https://` request fails inside the handshake with
 /// an error that does not name the cause. `ring` is already compiled for this binary
 /// via the reqwest 0.12 the rest of the workspace uses, so install that.
+// rustls >= 0.23.48 deprecated `ring::default_provider` (no PQ support),
+// while this workspace intentionally avoids aws-lc-rs's C/JNI build chain.
+#[allow(deprecated)]
 fn install_crypto_provider() -> Result<()> {
     // `Err` means another component installed a provider first, which is fine — the
     // postcondition we need is only that *some* provider is present.
