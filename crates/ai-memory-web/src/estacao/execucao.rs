@@ -68,7 +68,7 @@ impl Execucao {
 /// - Em **Projetos** (`!eh_conversa(p)`): se houver Pensador na equipe, APENAS o Pensador fala no chat e delega tarefas aos demais.
 /// - Em **Chats** (`eh_conversa(p)`): @citados, ou todos os participantes online.
 pub(super) fn destinos_chat_geral(p: &Projeto, equipe: &[Agente], texto: &str) -> Vec<Agente> {
-    if !eh_conversa(p) {
+    if !eh_conversa(p) && !p.modo_llm_direto {
         let pensadores: Vec<Agente> = equipe
             .iter()
             .filter(|a| a.funcao == "pensador")
@@ -934,18 +934,24 @@ pub(super) async fn enviar(
     projeto: String,
     canal: String,
     texto: String,
+    destinos_explicitos: Vec<String>,
 ) -> Result<(), String> {
     let texto = texto.trim().to_owned();
     if texto.is_empty() {
         return Err("Mensagem vazia.".into());
     }
     if canal == "geral"
+        && destinos_explicitos.is_empty()
         && let Some((tema, rodadas)) = detectar_pedido_debate(&texto)
     {
         let participantes = {
             let e = est.estado.lock().await;
             let p = e.projeto(&projeto).ok_or("Projeto inexistente.")?;
-            let equipe = equipe_do_projeto(&e, p);
+            let equipe = if p.modo_llm_direto && p.agentes.is_empty() {
+                e.agentes.clone()
+            } else {
+                equipe_do_projeto(&e, p)
+            };
             selecionar_participantes_debate(&equipe, &texto)
         };
         if participantes.len() >= 2 {
@@ -957,9 +963,25 @@ pub(super) async fn enviar(
         .mudar(|e| {
             let p = e.projeto(&projeto).cloned().ok_or("Projeto inexistente.")?;
             let mut destinos = if canal == "geral" {
-                destinos_chat_geral(&p, &equipe_do_projeto(e, &p), &texto)
+                if p.modo_llm_direto {
+                    if !destinos_explicitos.is_empty() {
+                        destinos_explicitos
+                            .iter()
+                            .filter_map(|id| e.agente(id).cloned())
+                            .collect()
+                    } else {
+                        let pool = if !e.agentes.is_empty() {
+                            e.agentes.clone()
+                        } else {
+                            equipe_do_projeto(e, &p)
+                        };
+                        destinos_chat_geral(&p, &pool, &texto)
+                    }
+                } else {
+                    destinos_chat_geral(&p, &equipe_do_projeto(e, &p), &texto)
+                }
             } else {
-                if !p.agentes.contains(&canal) {
+                if !p.modo_llm_direto && !p.agentes.contains(&canal) {
                     return Err("Esse agente não faz parte do projeto.".into());
                 }
                 e.agente(&canal).cloned().into_iter().collect()
@@ -980,7 +1002,7 @@ pub(super) async fn enviar(
                 let restante: Vec<String> = destinos.drain(1..).map(|a| a.id).collect();
                 let mut ex = agendar(e, &p, &canal, primeiro, &memoria, None, None);
                 ex.sequencia = restante;
-                if !eh_conversa(&p) {
+                if !eh_conversa(&p) && !p.modo_llm_direto {
                     ex = ex.com_trabalho(Trabalho {
                         objetivo: texto.clone(),
                         etapa: "Atenda ao pedido do operador.".into(),

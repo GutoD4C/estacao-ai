@@ -254,6 +254,8 @@ pub(crate) enum Acao {
         projeto: String,
         canal: String,
         texto: String,
+        #[serde(default)]
+        destinos: Vec<String>,
     },
     ContextoGlobal {
         texto: String,
@@ -620,7 +622,8 @@ pub(crate) async fn api_acao(
             projeto,
             canal,
             texto,
-        } => enviar(&state, est, projeto, canal, texto)
+            destinos,
+        } => enviar(&state, est, projeto, canal, texto, destinos)
             .await
             .map(|()| None),
         Acao::ContextoGlobal { texto } => {

@@ -8,6 +8,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.9] — 2026-12-03
+
+### Added
+
+- **Modo LLMs CLI direto em Projetos (alternável com Modo Agentes)** ([`estado.rs`](crates/ai-memory-web/src/estacao/estado.rs), [`http.rs`](crates/ai-memory-web/src/estacao/http.rs), [`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs), [`estacao.js`](crates/ai-memory-web/static/estacao.js), [`estacao.css`](crates/ai-memory-web/static/estacao.css), [`testes.rs`](crates/ai-memory-web/src/estacao/testes.rs)):
+  - Novo alternador **🤖 Agentes / ⚡ LLMs CLI** no topo do projeto e no modal de configuração (`modo_llm_direto`).
+  - No modo **LLMs CLI direto**, é possível usar Codex, Claude, Gemini, Ollama e demais CLIs diretamente no mesmo chat e na mesma pasta do projeto sem fracionar em agentes/papéis/tarefas, escolhendo a LLM ativa pela barra acima do campo de mensagem (ou via `@Nome`) mantendo memória automática (`ai-memory`) e regras no Grafo.
+
 ## [1.8.8] — 2026-12-03
 
 ### Changed

@@ -2244,6 +2244,10 @@ function renderFormProjeto(p,box,depois){
   ctx.value=p.contexto||"";
   var agsProj=(p.agentes||[]).filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).slice(0,limiteSala);
   var ags=seletorModelos(agsProj,{grupo:"projetos",atalhos:true,limite:limiteSala});
+  var modoSel=h("select",{},[
+    h("option",{value:"agentes",selected:!p.modo_llm_direto,texto:"🤖 Agentes (Pensador + equipe fracionada em tarefas)"}),
+    h("option",{value:"llm",selected:Boolean(p.modo_llm_direto),texto:"⚡ LLMs CLI direto (Codex, Claude, Gemini no mesmo chat)"})
+  ]);
 
   return h("form",{class:"est-grid est-gap-11px",onsubmit:function(ev){
     ev.preventDefault();
@@ -2255,6 +2259,7 @@ function renderFormProjeto(p,box,depois){
       agentes:ags.valor(),
       memoria:memCustom.value.trim(),
       contexto:ctx.value,
+      modo_llm_direto:modoSel.value==="llm",
       compartilhado:Boolean(p.compartilhado),
       membros_npub:p.membros_npub||[]
     }}).then(function(res){
@@ -2263,6 +2268,7 @@ function renderFormProjeto(p,box,depois){
     }).catch(falha(box));
   }},[
     campo("Nome do projeto",nome),
+    campo("Modo de operação",modoSel),
     campo("Descrição",desc),
     campo("Pasta onde os modelos trabalham",pasta),
     h("div",{},[h("span",{class:"muted est-block est-mb-6px est-weight-600",texto:"Modelos / aplicações de IA designados (limite: "+limiteSala+" por pessoa)"}),ags]),
@@ -2905,15 +2911,35 @@ function telaProjeto(){
     return;
   }
   registrarPresencaLocal(p);
-  var projAgIds=p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
+  var modoLlm=Boolean(p.modo_llm_direto);
+  var llmsDisponiveis=E.agentes.slice();
+  var projAgIds=modoLlm
+    ? llmsDisponiveis.map(function(a){return a.id;})
+    : p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
   if(canal!=="geral"&&projAgIds.indexOf(canal)<0)canal="geral";
   if(aba==="chat")VISTO[p.id+"/"+canal]=Date.now()/1000;
+  window.__estacaoLlmAlvo=window.__estacaoLlmAlvo||{};
+  var llmAlvoId=window.__estacaoLlmAlvo[p.id]||"";
+  if(llmAlvoId&&!llmsDisponiveis.some(function(a){return a.id===llmAlvoId;})){
+    llmAlvoId="";
+    window.__estacaoLlmAlvo[p.id]="";
+  }
+  var llmAlvo=llmAlvoId?agente(llmAlvoId):null;
 
   var box=erroBox();
   var ts=E.tarefas.filter(function(t){return t.projeto===p.id;});
   var execCount=ts.filter(function(t){return t.status==="executando";}).length;
-  var temPensador=projAgIds.some(function(id){var a=agente(id);return a&&a.funcao==="pensador";});
+  var temPensador=!modoLlm&&projAgIds.some(function(id){var a=agente(id);return a&&a.funcao==="pensador";});
   garantirTerminais(p);
+
+  function alternarModoProjeto(paraLlm){
+    if(Boolean(p.modo_llm_direto)===paraLlm)return;
+    var atualizado=Object.assign({},p,{modo_llm_direto:paraLlm});
+    canal="geral";
+    api({tipo:"salvar_projeto",projeto:atualizado}).then(function(){
+      mostrarToast(paraLlm?"Modo LLMs CLI direto ativado (use Codex, Claude, etc. no mesmo chat)":"Modo Agentes ativado");
+    }).catch(falha(box));
+  }
 
   // Top bar (2D limpo — sem abas 3D!)
   raiz.append(
@@ -2925,9 +2951,13 @@ function telaProjeto(){
           p.descricao?h("span",{class:"muted",texto:p.descricao}):null,
           p.pasta?h("span",{class:"pill mono corta",title:p.pasta,texto:p.pasta}):null,
           p.memoria?h("a",{class:"pill accent",href:linkWikiProjeto(p.memoria),texto:"◈ "+p.memoria}):null,
-          p.compartilhado?h("span",{class:"pill accent",texto:"Compartilhado · "+contarPessoasSala(p)+" pessoas"}):h("span",{class:"pill",texto:"Pessoal · até 10 agentes"}),
+          modoLlm?h("span",{class:"pill ok",texto:"⚡ Modo LLMs CLI direto"}):(p.compartilhado?h("span",{class:"pill accent",texto:"Compartilhado · "+contarPessoasSala(p)+" pessoas"}):h("span",{class:"pill",texto:"Pessoal · até 10 agentes"})),
           execCount?h("span",{class:"pill warn",texto:"● "+execCount+" tarefa(s) rodando"}):null
         ])
+      ]),
+      h("div",{class:"proj-mode-switch",role:"group","aria-label":"Modo do projeto"},[
+        h("button",{type:"button","aria-pressed":String(!modoLlm),title:"Equipe fracionada em agentes especializados (Pensador + TAREFAS)",texto:"🤖 Agentes",onclick:function(){alternarModoProjeto(false);}}),
+        h("button",{type:"button","aria-pressed":String(modoLlm),title:"Use Codex, Claude, Gemini e outras LLMs CLI diretamente no mesmo chat",texto:"⚡ LLMs CLI",onclick:function(){alternarModoProjeto(true);}})
       ]),
       h("button",{type:"button",class:"secondary-button",texto:"Compartilhar",onclick:function(){abrirModalCompartilhar(p);}}),
       h("button",{type:"button",class:"secondary-button",texto:"◈ Contextos & Memória",onclick:function(){abrirModalContextoProjeto(p);}}),
@@ -2939,16 +2969,16 @@ function telaProjeto(){
   // ESQUERDA: canais & equipe do projeto (Buzz Agents + Herdr)
   var colEsq=h("section",{class:"pane","aria-label":"Equipe e Terminal"});
   colEsq.append(h("div",{class:"pane-head"},[
-    h("h2",{texto:"Workspace 2D"}),
-    h("span",{class:"pill",texto:projAgIds.length+" agente(s)"})
+    h("h2",{texto:modoLlm?"LLMs CLI":"Workspace 2D"}),
+    h("span",{class:"pill",texto:projAgIds.length+(modoLlm?" LLM(s)":" agente(s)")})
   ]));
   var listaCanais=h("div",{class:"pane-body"});
   listaCanais.append(
     h("button",{type:"button",class:"chan","aria-selected":String(aba==="chat"&&canal==="geral"),onclick:function(){canal="geral";aba="chat";rolarFim=true;desenhar();}},[
-      h("span",{class:"av av-outro sm est-background-general-channel",texto:"#"}),
+      h("span",{class:"av av-outro sm est-background-general-channel",texto:modoLlm?"⚡":"#"}),
       h("div",{class:"chan-meta"},[
-        h("strong",{texto:"Chat · Pensador"}),
-        h("small",{texto:temPensador?"Só o Pensador fala e delega":"chat geral do projeto"})
+        h("strong",{texto:modoLlm?"Chat Unificado · LLMs":"Chat · Pensador"}),
+        h("small",{texto:modoLlm?(llmAlvo?("Ativa: "+llmAlvo.nome):"Codex, Claude, Gemini no mesmo chat"):(temPensador?"Só o Pensador fala e delega":"chat geral do projeto")})
       ])
     ]),
     h("button",{type:"button",class:"chan","aria-selected":String(aba==="terminal"),onclick:function(){aba="terminal";desenhar();}},[
@@ -2961,29 +2991,41 @@ function telaProjeto(){
   );
   if(!projAgIds.length){
     listaCanais.append(h("div",{class:"card est-p-12px est-text-align-center"},[
-      h("p",{class:"muted est-mb-8px",texto:"Nenhum modelo de projeto designado."}),
-      h("button",{type:"button",class:"primary-button est-w-100pct",texto:"+ Designar modelos",onclick:function(){abrirModalProjeto(p);}})
+      h("p",{class:"muted est-mb-8px",texto:modoLlm?"Nenhuma LLM CLI cadastrada ainda.":"Nenhum modelo de projeto designado."}),
+      modoLlm
+        ? h("a",{class:"primary-button est-w-100pct",href:"modelos",texto:"+ Cadastrar LLMs"})
+        : h("button",{type:"button",class:"primary-button est-w-100pct",texto:"+ Designar modelos",onclick:function(){abrirModalProjeto(p);}})
     ]));
   }else{
-    listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:"Equipe (arraste um agente para uma tarefa)"}));
+    listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:modoLlm?"LLMs CLI (clique para usar no chat)":"Equipe (arraste um agente para uma tarefa)"}));
     projAgIds.forEach(function(id){
       var a=agente(id);if(!a)return;
       var st=statusModeloNoProjeto(p,id),pp=papelDe(a);
+      var selecionadaNoChat=modoLlm&&aba==="chat"&&canal==="geral"&&llmAlvoId===id;
       var btn=h("button",{
         type:"button",
         class:"chan"+(st.hibernando?" sleeping":""),
-        draggable:"true",
-        "aria-selected":String(aba==="chat"&&canal===id),
-        title:(pp?nomeCurto(pp)+": "+pp.legenda+"\n":"")+"Arraste para uma tarefa ou clique para inspecionar",
-        onclick:function(){canal=id;aba="chat";rolarFim=true;desenhar();}
+        draggable:modoLlm?"false":"true",
+        "aria-selected":String(modoLlm?selecionadaNoChat:(aba==="chat"&&canal===id)),
+        title:modoLlm
+          ?("Usar "+a.nome+" ("+(a.modelo||a.fornecedor)+") diretamente no chat unificado")
+          :((pp?nomeCurto(pp)+": "+pp.legenda+"\n":"")+"Arraste para uma tarefa ou clique para inspecionar"),
+        onclick:function(){
+          if(modoLlm){
+            window.__estacaoLlmAlvo[p.id]=(llmAlvoId===id?"":id);
+            canal="geral";aba="chat";rolarFim=true;desenhar();
+          }else{
+            canal=id;aba="chat";rolarFim=true;desenhar();
+          }
+        }
       },[
         h("span",{class:"dot "+st.cls,title:st.texto}),
         h("div",{class:"chan-meta"},[
           h("strong",{texto:(st.hibernando?"💤 ":"")+a.nome}),
-          h("small",{texto:(rotuloPapel(a)?rotuloPapel(a)+" · ":"")+st.rot})
+          h("small",{texto:modoLlm?((a.modelo||a.fornecedor||"CLI")+" · "+st.rot):((rotuloPapel(a)?rotuloPapel(a)+" · ":"")+st.rot)})
         ])
       ]);
-      btn.addEventListener("dragstart",function(){arrastando={agente:id};});
+      if(!modoLlm)btn.addEventListener("dragstart",function(){arrastando={agente:id};});
       listaCanais.append(btn);
     });
   }
@@ -3013,10 +3055,12 @@ function telaProjeto(){
     colCentro.append(h("div",{class:"pane-head"},[
       h("div",{class:"chat-head-info"},[
         h("div",{},[
-          h("strong",{texto:agCanal?("chat direto · "+agCanal.nome):"# chat do projeto (Pensador)"}),
+          h("strong",{texto:agCanal?("chat direto · "+agCanal.nome):(modoLlm?"⚡ chat direto · LLMs CLI":"# chat do projeto (Pensador)")}),
           h("span",{texto:agCanal
             ?((agCanal.modelo||agCanal.fornecedor)+(ppCanal?" · "+nomeCurto(ppCanal):""))
-            :(temPensador?"Apenas o Pensador fala aqui e cria/delega tarefas automaticamente na lista TAREFAS ao lado.":"Converse com os agentes do projeto.")})
+            :(modoLlm
+              ?(llmAlvo?("Respondendo como CLI direta: "+llmAlvo.nome+" ("+(llmAlvo.modelo||llmAlvo.fornecedor)+") · alterne entre Codex, Claude, Gemini no mesmo chat."):"Use Codex, Claude, Gemini e outras CLIs no mesmo chat sem fracionar em agentes. Selecione uma LLM abaixo ou use @Nome.")
+              :(temPensador?"Apenas o Pensador fala aqui e cria/delega tarefas automaticamente na lista TAREFAS ao lado.":"Converse com os agentes do projeto."))})
         ])
       ]),
       h("div",{class:"row"},[
@@ -3044,7 +3088,9 @@ function telaProjeto(){
       id:"chat-entrada",
       "aria-label":"Mensagem",
       placeholder:canal==="geral"
-        ?(temPensador?"Descreva o que deseja construir ou ajustar — o Pensador responde aqui e delega tarefas aos demais em TAREFAS…":"Descreva sua solicitação para o projeto…")
+        ?(modoLlm
+          ?(llmAlvo?("Pergunte ou peça código direto para "+llmAlvo.nome+" na pasta do projeto…"):"Envie direto para suas LLMs CLI (ou selecione Codex, Claude, Gemini abaixo / use @Nome)…")
+          :(temPensador?"Descreva o que deseja construir ou ajustar — o Pensador responde aqui e delega tarefas aos demais em TAREFAS…":"Descreva sua solicitação para o projeto…"))
         :"Conversar diretamente com "+nomeAutor(canal)+"…"
     });
     if(abertoChat&&abertoChat.canal===canal)entrada.value=abertoChat.texto;
@@ -3054,11 +3100,13 @@ function telaProjeto(){
     var msgs=msgsCanal(p);
     if(!msgs.length){
       feed.append(h("div",{class:"chat-welcome buzz-welcome"},[
-        h("strong",{texto:canal==="geral"?"Coordenação central · Pensador":"Canal direto · "+nomeAutor(canal)}),
+        h("strong",{texto:canal==="geral"?(modoLlm?"⚡ Modo LLMs CLI direto":"Coordenação central · Pensador"):("Canal direto · "+nomeAutor(canal))}),
         h("p",{texto:canal==="geral"
-          ?(temPensador
-            ?"Escreva o objetivo aqui. Apenas o Pensador responde neste chat: ele quebra o pedido, cria tarefas automaticamente na barra lateral TAREFAS para os demais agentes e acompanha o que cada um está executando."
-            :"Adicione um agente com o papel Pensador para coordenar automaticamente as tarefas deste projeto.")
+          ?(modoLlm
+            ?"Aqui você usa Codex, Claude, Gemini, Ollama e outras CLIs diretamente no mesmo chat e na mesma pasta do projeto — sem precisar fracionar em agentes ou tarefas. Alterne a LLM ativa abaixo a qualquer momento mantendo todo o histórico e a memória automática do projeto."
+            :(temPensador
+              ?"Escreva o objetivo aqui. Apenas o Pensador responde neste chat: ele quebra o pedido, cria tarefas automaticamente na barra lateral TAREFAS para os demais agentes e acompanha o que cada um está executando."
+              :"Adicione um agente com o papel Pensador para coordenar automaticamente as tarefas deste projeto."))
           :"Conversa direta com "+nomeAutor(canal)+", mantendo o contexto e memória do projeto."})
       ]));
     }else{
@@ -3071,14 +3119,16 @@ function telaProjeto(){
       var t=entrada.value;
       if(!t.trim()||enviando)return;
       enviando=true;abertoChat="";entrada.value="";rolarFim=true;
-      api({tipo:"enviar",projeto:p.id,canal:canal,texto:t}).catch(function(e){
+      var payload={tipo:"enviar",projeto:p.id,canal:canal,texto:t};
+      if(modoLlm&&canal==="geral"&&llmAlvoId){ payload.destinos=[llmAlvoId]; }
+      api(payload).catch(function(e){
         if(!abertoChat||!abertoChat.texto)abertoChat={canal:canal,texto:t};
         box.textContent=e.message;
         desenhar();
       }).then(function(){enviando=false;});
     }},[
       entrada,
-      h("button",{type:"submit",class:"primary-button",texto:"Enviar"})
+      h("button",{type:"submit",class:"primary-button",texto:modoLlm&&llmAlvo?("Enviar → "+llmAlvo.nome):"Enviar"})
     ]);
     entrada.addEventListener("keydown",function(ev){
       if(ev.isComposing||ev.keyCode===229)return;
@@ -3087,13 +3137,41 @@ function telaProjeto(){
         enviarForm.requestSubmit();
       }
     });
-    var atalhosProj=canal==="geral"?[
+    var barraLlmCli=null;
+    if(modoLlm&&canal==="geral"&&llmsDisponiveis.length){
+      barraLlmCli=h("div",{class:"llm-cli-bar",role:"group","aria-label":"Selecionar LLM CLI para a próxima mensagem"},[
+        h("span",{class:"muted est-text-11px",texto:"LLM CLI:"}),
+        h("button",{
+          type:"button",
+          class:"llm-cli-pill"+(!llmAlvoId?" active":""),
+          onclick:function(){ window.__estacaoLlmAlvo[p.id]=""; desenhar(); }
+        },["⚡ Todas"])
+      ].concat(llmsDisponiveis.map(function(a){
+        var st=statusModeloNoProjeto(p,a.id);
+        return h("button",{
+          type:"button",
+          class:"llm-cli-pill"+(llmAlvoId===a.id?" active":""),
+          title:(a.modelo||a.fornecedor||"CLI")+" · "+st.texto,
+          onclick:function(){ window.__estacaoLlmAlvo[p.id]=(llmAlvoId===a.id?"":a.id); desenhar(); }
+        },[
+          h("span",{class:"dot "+st.cls}),
+          a.nome
+        ]);
+      })));
+    }
+    var atalhosProj=canal==="geral"?(modoLlm?[
+      {rot:"Analisar projeto",txt:"Leia a estrutura desta pasta de projeto e resuma arquitetura, pontos críticos e regras importantes."},
+      {rot:"Corrigir bug",txt:"Investigue o problema atual no projeto, proponha a correção mínima e valide com testes."},
+      {rot:"Criar feature",txt:"Implemente a próxima funcionalidade diretamente no código seguindo os padrões do repositório."},
+      {rot:"Rodar testes",txt:"Execute a suíte de testes e lints do projeto e reporte o que precisa de ajuste."}
+    ]:[
       {rot:"Planejar arquitetura",txt:"Analise o estado atual do projeto e monte um plano técnico claro com tarefas para a equipe."},
       {rot:"Quebrar em tarefas",txt:"Divida o próximo objetivo em tarefas objetivas e delegue cada uma para o especialista certo na lista TAREFAS."},
       {rot:"Revisar e testar",txt:"Organize uma rodada de revisão de qualidade, segurança e testes automatizados com a equipe."},
       {rot:"Atualizar docs",txt:"Peça para revisar e atualizar a documentação e o guia do projeto com as mudanças mais recentes."}
-    ]:[];
+    ]):[];
     colCentro.append(h("div",{class:"composer-bar"},[
+      barraLlmCli,
       atalhosProj.length?h("div",{class:"proj-quick-chips"},atalhosProj.map(function(at){
         return h("button",{type:"button",class:"proj-quick-chip",texto:at.rot,onclick:function(){
           entrada.value=at.txt;
@@ -3104,7 +3182,7 @@ function telaProjeto(){
       enviarForm,
       h("div",{class:"composer-hint"},[
         h("span",{texto:"Enter envia · Shift+Enter quebra linha"}),
-        h("span",{texto:temPensador?"Coordenado pelo Pensador → TAREFAS":(p.memoria?"Memória: "+p.memoria:"Sem memória ligada")})
+        h("span",{texto:modoLlm?(llmAlvo?("CLI direta: "+llmAlvo.nome):"CLI direta: Todas / @Nome"):(temPensador?"Coordenado pelo Pensador → TAREFAS":(p.memoria?"Memória: "+p.memoria:"Sem memória ligada"))})
       ])
     ]));
   }

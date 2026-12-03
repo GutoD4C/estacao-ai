@@ -1064,6 +1064,47 @@ fn localizar_binario_e_codex_home_resolvem_caminhos_nativos() {
     }
 }
 
+#[test]
+fn projeto_modo_llm_direto_roteia_sem_fracionar_em_agentes() {
+    let pensador = Agente {
+        id: "a1".into(),
+        nome: "Claude".into(),
+        funcao: "pensador".into(),
+        ..Default::default()
+    };
+    let codex = Agente {
+        id: "a2".into(),
+        nome: "Codex".into(),
+        funcao: "programador".into(),
+        ..Default::default()
+    };
+    let equipe = vec![pensador, codex];
+
+    // No modo padrão (Agentes), só o Pensador responde no chat geral.
+    let proj_agentes = Projeto {
+        id: "p1".into(),
+        nome: "App".into(),
+        modo_llm_direto: false,
+        ..Default::default()
+    };
+    let d_agentes = super::execucao::destinos_chat_geral(&proj_agentes, &equipe, "@Codex corrija");
+    assert_eq!(d_agentes.len(), 1);
+    assert_eq!(d_agentes[0].nome, "Claude");
+
+    // No modo LLMs CLI direto, @Codex vai direto ao Codex sem passar pelo Pensador,
+    // e sem menção permite falar com todas as LLMs do chat.
+    let proj_llm = Projeto {
+        modo_llm_direto: true,
+        ..proj_agentes
+    };
+    let d_mencao = super::execucao::destinos_chat_geral(&proj_llm, &equipe, "@Codex corrija");
+    assert_eq!(d_mencao.len(), 1);
+    assert_eq!(d_mencao[0].nome, "Codex");
+
+    let d_todas = super::execucao::destinos_chat_geral(&proj_llm, &equipe, "Analisem o repo");
+    assert_eq!(d_todas.len(), 2);
+}
+
 #[tokio::test]
 async fn acesso_pasta_projeto_grava_memoria_e_regras_no_grafo() {
     use ai_memory_store::Store;

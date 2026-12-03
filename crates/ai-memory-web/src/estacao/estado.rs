@@ -331,6 +331,10 @@ pub(crate) struct Projeto {
     pub memoria: String,
     #[serde(default)]
     pub contexto: String,
+    /// `true` quando o projeto opera em modo LLMs CLI direto (Codex, Claude, Gemini, etc.
+    /// no mesmo chat, sem fracionar em agentes/papéis/tarefas).
+    #[serde(default)]
+    pub modo_llm_direto: bool,
     /// `true` quando representa uma sessão de conversa na aba Chat (sem pasta/tarefas).
     #[serde(default)]
     pub eh_chat: bool,
