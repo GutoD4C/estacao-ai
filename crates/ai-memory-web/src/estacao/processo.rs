@@ -472,7 +472,10 @@ fn caminho_busca_lista() -> Vec<PathBuf> {
         for (base, sufixo) in [
             (home.join(".codex/packages/standalone/releases"), "bin"),
             (home.join(".nvm/versions/node"), "bin"),
-            (home.join(".local/share/fnm/node-versions"), "installation/bin"),
+            (
+                home.join(".local/share/fnm/node-versions"),
+                "installation/bin",
+            ),
             (home.join(".fnm/node-versions"), "installation/bin"),
         ] {
             if let Ok(entries) = std::fs::read_dir(&base) {

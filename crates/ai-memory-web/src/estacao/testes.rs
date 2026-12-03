@@ -1120,7 +1120,14 @@ async fn acesso_pasta_projeto_grava_memoria_e_regras_no_grafo() {
     .await;
 
     // 1. Projeto foi vinculado automaticamente ao escopo derivado da pasta.
-    let memoria_vinculada = est.estado.lock().await.projeto("pr1").unwrap().memoria.clone();
+    let memoria_vinculada = est
+        .estado
+        .lock()
+        .await
+        .projeto("pr1")
+        .unwrap()
+        .memoria
+        .clone();
     assert_eq!(memoria_vinculada, "default/meu-sistema-erp");
 
     // 2. Registro completo do acesso + página de Regra gravados no ai-memory (prontos para o Grafo).
@@ -1134,18 +1141,25 @@ async fn acesso_pasta_projeto_grava_memoria_e_regras_no_grafo() {
                  WHERE pr.name = 'meu-sistema-erp' AND p.is_latest = 1 \
                  ORDER BY p.path",
             )?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
             Ok(rows.filter_map(Result::ok).collect())
         })
         .await
         .unwrap();
 
     assert!(
-        paginas.iter().any(|(path, tier, _)| path == "sessions/estacao-msg42.md" && tier == "episodic"),
+        paginas
+            .iter()
+            .any(|(path, tier, _)| path == "sessions/estacao-msg42.md" && tier == "episodic"),
         "esperava registro de acesso em sessions/: {paginas:?}"
     );
     assert!(
-        paginas.iter().any(|(path, tier, pinned)| path == "_rules/sem-segredos-no-repositorio.md" && tier == "procedural" && *pinned),
+        paginas.iter().any(
+            |(path, tier, pinned)| path == "_rules/sem-segredos-no-repositorio.md"
+                && tier == "procedural"
+                && *pinned
+        ),
         "esperava regra gravada em _rules/ para o Grafo: {paginas:?}"
     );
 }
