@@ -12,6 +12,8 @@ A Estação I.A reúne suas ferramentas de inteligência artificial em um **pain
 
 ## Instalação e abertura
 
+Na versão em desenvolvimento, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
+
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
 | Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/estacao-ai_1.8.12_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.12_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
