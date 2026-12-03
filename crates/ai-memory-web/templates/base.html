@@ -23,6 +23,19 @@
       body.estacao-full-scroll .app-content { padding-top:54px !important; padding-left:18px !important; }
       body.estacao-full .sidebar-float-open, body.estacao-full-scroll .sidebar-float-open { display:inline-flex; }
     }
+    .sidebar-version-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--dash-line); font-size:11.5px; color:var(--dash-muted); }
+    .sidebar-version-badge { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-weight:600; color:var(--dash-text); opacity:.85; }
+    .sidebar-update-btn { border:1px solid var(--dash-line); border-radius:7px; background:var(--dash-soft); color:var(--dash-text); font-size:11px; font-weight:600; padding:3px 8px; cursor:pointer; transition:border-color .15s,background .15s; }
+    .sidebar-update-btn:hover:not(:disabled) { border-color:color-mix(in srgb,var(--dash-accent) 45%,var(--dash-line)); background:var(--dash-surface); }
+    .sidebar-update-btn:disabled { opacity:.6; cursor:default; }
+    .sidebar-update-msg { margin-top:5px; font-size:11px; line-height:1.35; color:var(--dash-muted); }
+    .est-update-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px; padding:10px 14px; margin:0 0 12px; border:1px solid color-mix(in srgb,var(--dash-accent) 42%,var(--dash-line)); border-radius:12px; background:color-mix(in srgb,var(--dash-accent) 12%,var(--dash-surface)); color:var(--dash-text); font-size:13px; box-shadow:0 4px 16px rgba(0,0,0,.16); flex-shrink:0; }
+    body.estacao-full .est-update-banner { margin:8px 12px 0; }
+    .est-update-info { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; flex:1 1 260px; }
+    .est-update-titulo { color:var(--dash-muted); font-size:12.5px; }
+    .est-update-status { width:100%; font-size:12px; color:var(--dash-muted); }
+    .est-update-acoes { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    body.nostr-gated .est-update-banner, body:has(#est[data-bloqueado]) .est-update-banner { display:none !important; }
   </style>
 </head>
 <body class="dashboard-shell">
@@ -53,6 +66,13 @@
         <button type="button" data-theme-choice="dark" aria-pressed="false" title="{{ i18n.text("web-dark-theme") }}">{{ i18n.text("web-dark") }}</button>
         <button type="button" data-theme-choice="system" aria-pressed="false" title="{{ i18n.text("web-follow-system-theme") }}">{{ i18n.text("web-system") }}</button>
       </div>
+      {% block sidebar_version %}
+      <div class="sidebar-version-row" data-estacao-version="{{ crate::templates::VERSION }}">
+        <span class="sidebar-version-badge" title="Versão instalada da Estação I.A">v{{ crate::templates::VERSION }}</span>
+        <button type="button" id="est-check-update-btn" class="sidebar-update-btn" title="Verificar se há nova versão no GitHub">↻ Atualizações</button>
+      </div>
+      <div id="est-sidebar-update-msg" class="sidebar-update-msg" hidden></div>
+      {% endblock %}
     </div>
   </aside>
   <button class="nav-backdrop" id="nav-backdrop" aria-label="{{ i18n.text("web-close-navigation") }}" hidden></button>
@@ -167,6 +187,140 @@
       // that there is none (401). Otherwise say so and keep the button.
       else btn.addEventListener("click",function(){var base=document.querySelector('meta[name="estacao-ai-base-path"]')?.content||"";var login=document.querySelector('meta[name="estacao-ai-login-path"]')?.content||(base+"/web/login");var failed=document.getElementById("estacao-ai-logout-error");if(failed)failed.remove();btn.disabled=true;fetch(base+"/auth/logout",{method:"POST",credentials:"include",headers:{"Accept":"application/json","X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")}}).then(function(r){if(!r.ok&&r.status!==401)throw new Error("logout "+r.status);location.assign(login);}).catch(function(){btn.disabled=false;var note=document.createElement("span");note.id="estacao-ai-logout-error";note.setAttribute("role","alert");note.textContent=btn.dataset.error;btn.after(note);});});
     }
+    (function(){
+      {% include "_js_cookie.html" %}
+      var versionRow=document.querySelector(".sidebar-version-row");
+      if(!versionRow)return;
+      var OCULTA_KEY="estacao_update_ignorado_v1";
+      var btnCheck=document.getElementById("est-check-update-btn");
+      var msgSide=document.getElementById("est-sidebar-update-msg");
+      var infoAtual=null;
+      function headersBase(isPost){
+        var h={"Accept":"application/json","X-Estacao-Sessao":"dispositivo"};
+        if(isPost){
+          h["Content-Type"]="application/json";
+          var csrf=cookie("ai_memory_csrf");
+          if(csrf)h["X-CSRF-Token"]=decodeURIComponent(csrf);
+        }
+        return h;
+      }
+      function req(url,opts){
+        if(typeof window.__estacaoRequisicao==="function"){
+          return window.__estacaoRequisicao(url,opts);
+        }
+        return fetch(url,opts);
+      }
+      function renderBanner(info,ignorarOculta){
+        var existente=document.getElementById("est-update-banner");
+        if(existente)existente.remove();
+        if(!info||!info.disponivel||!info.versao_disponivel)return;
+        if(!ignorarOculta){
+          try{ if(sessionStorage.getItem(OCULTA_KEY)===info.versao_disponivel)return; }catch(_){}
+        }
+        var banner=document.createElement("div");
+        banner.id="est-update-banner";
+        banner.className="est-update-banner";
+        banner.setAttribute("role","status");
+        var infoDiv=document.createElement("div");
+        infoDiv.className="est-update-info";
+        var strong=document.createElement("strong");
+        strong.textContent="Nova versão da Estação I.A disponível: v"+info.versao_disponivel+" (atual: v"+info.versao_atual+")";
+        infoDiv.appendChild(strong);
+        if(info.titulo){
+          var tit=document.createElement("span");
+          tit.className="est-update-titulo";
+          tit.textContent=" · "+info.titulo;
+          infoDiv.appendChild(tit);
+        }
+        var statusEl=document.createElement("span");
+        statusEl.className="est-update-status";
+        infoDiv.appendChild(statusEl);
+        var acoes=document.createElement("div");
+        acoes.className="est-update-acoes";
+        var btnAplicar=document.createElement("button");
+        btnAplicar.type="button";
+        btnAplicar.className="primary-button";
+        btnAplicar.textContent="Atualizar agora";
+        btnAplicar.addEventListener("click",function(){
+          btnAplicar.disabled=true;
+          btnAplicar.textContent="Atualizando…";
+          statusEl.textContent="Baixando pacote oficial e verificando SHA-256 direto do GitHub…";
+          req("estacao/api/atualizacao/aplicar",{method:"POST",credentials:"same-origin",headers:headersBase(true),body:"{}"})
+            .then(function(r){ return r.json().catch(function(){ return {ok:false,mensagem:"Erro HTTP "+r.status}; }); })
+            .catch(function(err){ return {ok:false,mensagem:err&&err.message?err.message:"Erro ao atualizar."}; })
+            .then(function(res){
+              res=res||{ok:false,mensagem:"Resposta vazia do servidor."};
+              statusEl.textContent=res.mensagem||(res.ok?"Atualização concluída.":"Falha na atualização.");
+              if(res.ok&&res.reiniciando){
+                btnAplicar.textContent="Reiniciando…";
+                setTimeout(function(){ location.reload(); },3500);
+              }else if(res.ok){
+                btnAplicar.textContent="Baixado";
+              }else{
+                btnAplicar.disabled=false;
+                btnAplicar.textContent="Tentar novamente";
+              }
+            });
+        });
+        acoes.appendChild(btnAplicar);
+        if(info.url_release){
+          var link=document.createElement("a");
+          link.className="secondary-button";
+          link.href=info.url_release;
+          link.target="_blank";
+          link.rel="noopener noreferrer";
+          link.textContent="Ver no GitHub";
+          acoes.appendChild(link);
+        }
+        var btnDepois=document.createElement("button");
+        btnDepois.type="button";
+        btnDepois.className="secondary-button";
+        btnDepois.textContent="Depois";
+        btnDepois.addEventListener("click",function(){
+          try{ sessionStorage.setItem(OCULTA_KEY,info.versao_disponivel); }catch(_){}
+          banner.remove();
+        });
+        acoes.appendChild(btnDepois);
+        banner.appendChild(infoDiv);
+        banner.appendChild(acoes);
+        var main=document.getElementById("main-content");
+        if(main){ main.prepend(banner); }
+        else{ document.body.prepend(banner); }
+      }
+      function verificar(forcar,mostrarFeedback){
+        var qs=forcar?"?forcar=1":"";
+        if(btnCheck&&mostrarFeedback){ btnCheck.disabled=true; btnCheck.textContent="Verificando…"; }
+        return req("estacao/api/atualizacao"+qs,{credentials:"same-origin",cache:"no-store",headers:headersBase(false)})
+          .then(function(r){ return r.ok?r.json():null; })
+          .then(function(info){
+            infoAtual=info;
+            if(info&&info.disponivel){
+              if(forcar){ try{ sessionStorage.removeItem(OCULTA_KEY); }catch(_){} }
+              renderBanner(info,Boolean(forcar));
+              if(msgSide){ msgSide.hidden=false; msgSide.textContent="Nova versão v"+info.versao_disponivel+" disponível."; }
+            }else if(mostrarFeedback&&msgSide){
+              msgSide.hidden=false;
+              msgSide.textContent=info&&info.erro?"Falha ao consultar GitHub: "+info.erro:"Você já está na versão mais recente (v"+(info&&info.versao_atual?info.versao_atual:versionRow.dataset.estacaoVersion)+").";
+            }
+            return info;
+          })
+          .catch(function(){
+            if(mostrarFeedback&&msgSide){ msgSide.hidden=false; msgSide.textContent="Não foi possível verificar atualizações agora."; }
+            return null;
+          })
+          .finally(function(){
+            if(btnCheck&&mostrarFeedback){ btnCheck.disabled=false; btnCheck.textContent="↻ Atualizações"; }
+          });
+      }
+      window.EstacaoUpdate={ verificar:verificar, render:renderBanner, info:function(){ return infoAtual; } };
+      if(btnCheck){
+        btnCheck.addEventListener("click",function(){ verificar(true,true); });
+      }
+      // Em páginas sem estacao.js (Memória, Grafo, Aprendizados, Saúde, Docs), verifica automaticamente.
+      if(!document.getElementById("est")){
+        verificar(false,false);
+      }
+    })();
 
 })();
 </script>

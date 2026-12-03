@@ -8,6 +8,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.4] — 2026-12-02
+
+### Added & Changed
+
+- **Versionamento dinâmico global na barra lateral** ([`base.html`](crates/ai-memory-web/templates/base.html)): exibe sempre a versão instalada (`v{{ crate::templates::VERSION }}`, lida de `CARGO_PKG_VERSION`, sem valores fixos) acompanhada do botão **↻ Atualizações** em todas as telas autenticadas, mantendo páginas públicas de login sem exposição de versão ([`login.html`](crates/ai-memory-web/templates/login.html), [`change_password.html`](crates/ai-memory-web/templates/change_password.html)).
+- **Banner global de atualizações em todas as abas** ([`base.html`](crates/ai-memory-web/templates/base.html), [`estacao.js`](crates/ai-memory-web/static/estacao.js)): centralizado o fluxo de verificação e aplicação de atualizações em `window.EstacaoUpdate` com CSS próprio para temas claro/escuro, passando a aparecer em Chats, Projetos, Modelos, Consumo, Memória dos projetos, Grafo de conhecimento, Revisão de aprendizado, Saúde do servidor e Documentação (removendo duplicidade de `estacao.js`).
+
 ## [1.8.3] — 2026-12-02
 
 ### Changed

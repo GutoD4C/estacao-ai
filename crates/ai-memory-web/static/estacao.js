@@ -3397,116 +3397,12 @@ function ciclo(){
   },intervalo);
 }
 
-var ATUALIZACAO_INFO = null;
-var ATUALIZACAO_OCULTA_KEY = "estacao_update_ignorado_v1";
-
-function renderBannerAtualizacao(info) {
-  var existente = document.getElementById("est-update-banner");
-  if (existente) existente.remove();
-  if (!info || !info.disponivel || !info.versao_disponivel) return;
-  try {
-    if (sessionStorage.getItem(ATUALIZACAO_OCULTA_KEY) === info.versao_disponivel) return;
-  } catch {}
-
-  var statusEl = h("span", { class: "est-update-status", texto: "" });
-  var btnAtualizar = h("button", {
-    type: "button",
-    class: "primary-button",
-    texto: "Atualizar agora",
-    onclick: function () {
-      btnAtualizar.disabled = true;
-      btnAtualizar.textContent = "Atualizando…";
-      statusEl.textContent = "Baixando pacote oficial e verificando SHA-256 direto do GitHub…";
-      apiPostJson("estacao/api/atualizacao/aplicar", {})
-        .catch(function (err) {
-          try {
-            return JSON.parse(err.message);
-          } catch {
-            return { ok: false, mensagem: err && err.message ? err.message : "Erro ao atualizar." };
-          }
-        })
-        .then(function (res) {
-          res = res || { ok: false, mensagem: "Resposta vazia do servidor." };
-          statusEl.textContent = res.mensagem || (res.ok ? "Atualização concluída." : "Falha na atualização.");
-          if (res.ok && res.reiniciando) {
-            btnAtualizar.textContent = "Reiniciando…";
-            setTimeout(function () {
-              location.reload();
-            }, 3500);
-          } else if (res.ok) {
-            btnAtualizar.textContent = "Baixado";
-          } else {
-            btnAtualizar.disabled = false;
-            btnAtualizar.textContent = "Tentar novamente";
-          }
-        });
-    }
-  });
-
-  var acoes = [btnAtualizar];
-  if (info.url_release) {
-    acoes.push(
-      h("a", {
-        class: "secondary-button",
-        href: info.url_release,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        texto: "Ver no GitHub"
-      })
-    );
-  }
-  acoes.push(
-    h("button", {
-      type: "button",
-      class: "secondary-button",
-      texto: "Depois",
-      onclick: function () {
-        try {
-          sessionStorage.setItem(ATUALIZACAO_OCULTA_KEY, info.versao_disponivel);
-        } catch {}
-        var el = document.getElementById("est-update-banner");
-        if (el) el.remove();
-      }
-    })
-  );
-
-  var banner = h("div", { id: "est-update-banner", class: "est-update-banner", role: "status" }, [
-    h("div", { class: "est-update-info" }, [
-      h("strong", {
-        texto: "Nova versão da Estação I.A disponível: v" + info.versao_disponivel + " (atual: v" + info.versao_atual + ")"
-      }),
-      info.titulo ? h("span", { class: "est-update-titulo", texto: " · " + info.titulo }) : null,
-      statusEl
-    ]),
-    h("div", { class: "est-update-acoes" }, acoes)
-  ]);
-
-  if (raiz && raiz.parentNode) {
-    raiz.parentNode.insertBefore(banner, raiz);
-  } else {
-    document.body.prepend(banner);
-  }
-}
-
 function verificarAtualizacao(forcar) {
-  var qs = forcar ? "?forcar=1" : "";
-  return requisicao("estacao/api/atualizacao" + qs, {
-    credentials: "same-origin",
-    cache: "no-store"
-  })
-    .then(function (r) {
-      return r.ok ? r.json() : null;
-    })
-    .then(function (info) {
-      ATUALIZACAO_INFO = info;
-      if (info && info.disponivel) {
-        renderBannerAtualizacao(info);
-      }
-      return info;
-    })
-    .catch(function () {
-      return null;
-    });
+  window.__estacaoRequisicao = requisicao;
+  if (window.EstacaoUpdate && typeof window.EstacaoUpdate.verificar === "function") {
+    return window.EstacaoUpdate.verificar(Boolean(forcar), Boolean(forcar));
+  }
+  return Promise.resolve(null);
 }
 
 async function iniciar(){
