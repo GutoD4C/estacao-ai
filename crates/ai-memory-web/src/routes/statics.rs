@@ -150,6 +150,21 @@ pub(crate) async fn estacao_impressao_css() -> impl IntoResponse {
     css_response(include_str!("../../static/estacao-impressao.css"))
 }
 
+/// `GET /static/xterm.css`
+pub(crate) async fn xterm_css() -> impl IntoResponse {
+    css_response(include_str!("../../static/vendor/xterm.css"))
+}
+
+/// `GET /static/xterm.min.js`
+pub(crate) async fn xterm_js() -> impl IntoResponse {
+    js_response(include_str!("../../static/vendor/xterm.min.js"))
+}
+
+/// `GET /static/xterm-addon-fit.min.js`
+pub(crate) async fn xterm_addon_fit_js() -> impl IntoResponse {
+    js_response(include_str!("../../static/vendor/xterm-addon-fit.min.js"))
+}
+
 fn js_response(body: &'static str) -> (StatusCode, HeaderMap, &'static str) {
     let mut headers = HeaderMap::new();
     headers.insert(

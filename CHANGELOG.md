@@ -8,6 +8,20 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.10] — 2026-12-03
+
+### Added
+
+- **Multi-Terminal PTY real completo e multi-instância** ([`terminal.rs`](crates/ai-memory-web/src/estacao/terminal.rs), [`estado.rs`](crates/ai-memory-web/src/estacao/estado.rs), [`routes/mod.rs`](crates/ai-memory-web/src/routes/mod.rs), [`statics.rs`](crates/ai-memory-web/src/routes/statics.rs), [`estacao.js`](crates/ai-memory-web/static/estacao.js), [`estacao.css`](crates/ai-memory-web/static/estacao.css), [`base.html`](crates/ai-memory-web/templates/base.html)):
+  - Novo backend PTY persistente com `portable-pty` suportando até 16 sessões interativas simultâneas, stream SSE em tempo real (`init`/`out`/`exit`), `scrollback` de `256 KiB` por sessão e redimensionamento automático do PTY.
+  - Emulador `xterm.js` (`6.0.0`) + `FitAddon` (`0.11.0`) embutido no binário, com suporte a múltiplas abas, layouts **1x**, **2x** (dividido) e **4x** (grade até 4 terminais simultâneos), renomeação, `Ctrl+C`, zoom de fonte e nova tela dedicada **`>_ Terminal`** (`/terminal`) acessível pelo menu lateral e pelos projetos.
+
+### Changed
+
+- **Separação completa entre LLMs e Agentes na hierarquia e no Grafo** ([`graph.rs`](crates/ai-memory-web/src/routes/graph.rs), [`graph.html`](crates/ai-memory-web/templates/graph.html), [`estacao-grafo.js`](crates/ai-memory-web/static/estacao-grafo.js), [`estacao.js`](crates/ai-memory-web/static/estacao.js)):
+  - No Grafo de Conhecimento, CLIs/modelos diretos e harnesses da máquina (`Claude Code`, `Codex`, `Antigravity CLI`, `Gemini CLI`, etc.) aparecem como **`LLM`** (`#eab308`) separados de **`Agente`** (`#10b981`), posicionados acima dos Agentes tanto em **`⊞ Clusters`** quanto na cadeia **`⫶ Hierarquia`** (`LLMs → Agentes → Projetos & Memórias → Conhecimento durável → Sessões & Atividade`).
+  - Em toda a interface (`LLMs & Agentes` em `/modelos`, seletores de projeto/chat, barra `⚡ LLMs CLI`, cockpit, selects de tarefas e `Consumo e uso`), **LLMs** aparecem separadas e acima dos **Agentes** especializados.
+
 ## [1.8.9] — 2026-12-03
 
 ### Added

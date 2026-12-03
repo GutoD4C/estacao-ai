@@ -15,7 +15,25 @@ var vistaChat="3d",chatMenuAtivo=true,SCENE3D={key:"",el:null,ctrl:null};
 var abaChatsFiltro="pessoais",abaProjetosFiltro="pessoais";
 var confirmDialog=null,toastEl=null,toastTimer=null;
 var rascunhoTarefa={tit:"",desc:"",ag:""};
-var TERMS={projeto:"",ativo:0,split:false,seq:1,tabs:[]};
+var TERMS={
+  sessions:[],
+  ativoId:"",
+  layout:"single",
+  fontSize:13,
+  carregando:false,
+  inicializado:false,
+  erro:"",
+  autoAbertaPara:new Set(),
+  views:new Map(),
+  stageEl:null,
+  stageKey:""
+};
+function ehLlmDireta(a){
+  if(!a)return false;
+  var f=String(a.funcao||"").trim(), p=String(a.papel||"").trim().toLowerCase();
+  return !f && (!p || p==="assistente geral");
+}
+function ehAgenteEspecializado(a){return Boolean(a)&&!ehLlmDireta(a);}
 var redeContatos=null, assinaturaRede="", pulso=null, contatosOnline=new Set();
 var convites=new Map(), chaveCaixa="", detalhesConvites=new Map();
 
@@ -232,7 +250,7 @@ function registrarPresencaLocal(p,npubsLista){
 function rotaEstacao(url){
   var base=new URL(document.baseURI),destino=new URL(url,base);
   if(destino.origin!==base.origin || !destino.pathname.startsWith(base.pathname))return null;
-  return /^(chat|projetos|modelos|agentes|consumo)(?:\/([^/]+))?$/.exec(destino.pathname.slice(base.pathname.length));
+  return /^(chat|projetos|modelos|agentes|consumo|terminal)(?:\/([^/]+))?$/.exec(destino.pathname.slice(base.pathname.length));
 }
 function abrirRota(url,historico){
   var rota=rotaEstacao(url);
@@ -243,9 +261,9 @@ function abrirRota(url,historico){
   PROJ=rota[2]?decodeURIComponent(rota[2]):"";
   raiz.dataset.pagina=PAG;raiz.dataset.projeto=PROJ;
   modal=confirmDialog=CONTEXTO=CONSUMO=null;chatMenuAtivo=true;ultimaCarga="";
-  document.title=({projeto:"Projeto",projetos:"Projetos",agentes:"Modelos de IA",consumo:"Consumo e uso",chat:"Chat"})[PAG]+" · Estação-ai";
-  document.body.classList.toggle("estacao-full",PAG==="projeto"||PAG==="chat");
-  document.body.classList.toggle("estacao-full-scroll",PAG!=="projeto"&&PAG!=="chat");
+  document.title=({projeto:"Projeto",projetos:"Projetos",agentes:"LLMs & Agentes",consumo:"Consumo e uso",terminal:"Multi-Terminal",chat:"Chat"})[PAG]+" · Estação-ai";
+  document.body.classList.toggle("estacao-full",PAG==="projeto"||PAG==="chat"||PAG==="terminal");
+  document.body.classList.toggle("estacao-full-scroll",PAG!=="projeto"&&PAG!=="chat"&&PAG!=="terminal");
   if(window.EstacaoNav){
     var savedCollapsed=false;
     try{ savedCollapsed=localStorage.getItem("estacao-sidebar-collapsed")==="1"; }catch(_){}
@@ -920,15 +938,23 @@ function desenhar(){
   document.body.classList.toggle("chalet-3d-active",inChalet3D);
   var fsKey=inChalet3D?("juri:"+chatProj+":fs"):"";
   var existingFs=fsKey?raiz.querySelector(".juri-fs-stage[data-fs-key='"+fsKey+"']"):null;
+  var inTermStage=PAG==="terminal"||(PAG==="projeto"&&aba==="terminal");
+  var termKey=PAG==="terminal"?"global":(PAG==="projeto"&&aba==="terminal"?("proj:"+PROJ):"");
+  var existingTerm=termKey?raiz.querySelector(".herdr-term-stage[data-term-key='"+termKey+"']"):null;
   if(existingFs){
     raiz.querySelectorAll(".modal-back,.confirm-back").forEach(function(n){n.remove();});
     telaChat(existingFs);
+  }else if(inTermStage&&existingTerm&&TERMS.stageEl===existingTerm&&TERMS.stageKey===termKey){
+    // Preserva instâncias xterm.js ativas e o foco do cursor durante polling em segundo plano.
+    raiz.querySelectorAll(".modal-back,.confirm-back").forEach(function(n){n.remove();});
+    atualizarBadgeStatusTerminal();
   }else{
     raiz.replaceChildren();
     if(PAG==="chat")telaChat();
     else if(PAG==="agentes")telaModelos();
     else if(PAG==="projetos")telaProjetos();
     else if(PAG==="projeto")telaProjeto();
+    else if(PAG==="terminal")telaTerminal();
     else if(PAG==="consumo")telaConsumo();
   }
 
@@ -1300,8 +1326,9 @@ function abrirModalAutoConfig(grupoAtual,papeisGrupo,okBox){
 
 function telaModelos(){
   if(!CATALOGO)carregarCatalogo();
-  var agProj=E.agentes.filter(function(a){return grupoDoAgente(a)==="projetos";});
-  var agChat=E.agentes.filter(function(a){return grupoDoAgente(a)==="chat";});
+  var llmsDiretas=E.agentes.filter(ehLlmDireta);
+  var agProj=E.agentes.filter(function(a){return !ehLlmDireta(a)&&grupoDoAgente(a)==="projetos";});
+  var agChat=E.agentes.filter(function(a){return !ehLlmDireta(a)&&grupoDoAgente(a)==="chat";});
   var grupoAtual=GRUPOS_PAPEL.find(function(g){return g.id===abaModelos;})||GRUPOS_PAPEL[0];
   var listaAgentes=abaModelos==="chat"?agChat:agProj;
   var papeisGrupo=(E.papeis||[]).filter(function(pp){return pp.grupo===grupoAtual.id;});
@@ -1311,24 +1338,32 @@ function telaModelos(){
   raiz.append(
     h("div",{class:"head-bar"},[
       h("div",{},[
-        h("h1",{texto:"Modelos de IA"}),
-        h("p",{class:"sub",texto:"Escolha a ferramenta e o modelo; a Estação configura e distribui os papéis da aba ativa entre provedores."})
+        h("h1",{texto:"LLMs & Agentes"}),
+        h("p",{class:"sub",texto:"Camada superior com suas LLMs (motores e CLIs diretas) alimentando os Agentes especializados abaixo na cadeia."})
       ]),
       h("div",{class:"row"},[
         h("button",{type:"button",class:"secondary-button",title:"Escolhe quantos agentes criar para cada papel usando as ferramentas selecionadas",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}}),
-        h("button",{type:"button",class:"primary-button",texto:"+ Adicionar modelo",onclick:function(){abrirAssistente(null,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}})
+        h("button",{type:"button",class:"secondary-button",texto:"+ Nova LLM",onclick:function(){abrirAssistente(null,{grupoPadrao:"projetos"});}}),
+        h("button",{type:"button",class:"primary-button",texto:"+ Novo Agente",onclick:function(){abrirAssistente(null,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{funcao:"desenvolvedor",grupoPadrao:"projetos"});}})
       ])
+    ]),
+    h("div",{class:"chain-banner"},[
+      h("span",{class:"pill llm",texto:"⚡ 1. LLMs & CLIs (topo da cadeia)"}),
+      h("span",{class:"muted",texto:"→"}),
+      h("span",{class:"pill ok",texto:"🤖 2. Agentes especializados"}),
+      h("span",{class:"muted",texto:"→"}),
+      h("span",{class:"pill accent",texto:"▦ 3. Projetos, Chats & Tarefas"})
     ]),
     box,
     ok
   );
 
-  // 1. Ferramentas detectadas neste computador (PRIMEIRO)
+  // NÍVEL 1 (TOPO): LLMs / Ferramentas detectadas e CLIs diretas
   var instTotal=(CATALOGO||[]).filter(function(p){return p.instalado;}).length;
   var instAtivas=(CATALOGO||[]).filter(function(p){return p.instalado&&ferramentaAtiva(p.fornecedor);}).length;
   raiz.append(h("div",{class:"row est-justify-space-between est-items-baseline est-mt-8px"},[
     h("div",{class:"row est-items-baseline est-gap-10px"},[
-      h("h2",{class:"est-m-0",texto:"Ferramentas neste computador"}),
+      h("h2",{class:"est-m-0",texto:"⚡ Nível 1 · Ferramentas & LLMs neste computador"}),
       CATALOGO?h("span",{class:"muted",texto:instAtivas+" de "+instTotal+" selecionada(s)"}):null
     ]),
     h("button",{type:"button",class:"quiet-button est-text-11px",texto:"↻ Detectar de novo",onclick:function(){CATALOGO=null;carregarCatalogo(true);}})
@@ -1343,7 +1378,7 @@ function telaModelos(){
       h("span",{class:"pill est-justify-self-start "+st.cls,texto:st.txt}),
       p.dica?h("p",{class:"muted est-m-0 est-text-11px",texto:p.dica}):null,
       p.instalado?h("div",{class:"row est-gap-6px"},[
-        ativa?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Adicionar",onclick:function(){abrirAssistente(p,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}}):null,
+        ativa?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Usar LLM",onclick:function(){abrirAssistente(p,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}}):null,
         ativa
           ?h("button",{type:"button",class:"quiet-button btn-parar",title:"Remove esta ferramenta da lista selecionável neste computador",texto:"Remover",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:false}).catch(falha(box));}})
           :h("button",{type:"button",class:"secondary-button est-flex-1",title:"Reativa esta ferramenta neste computador",texto:"+ Ativar ferramenta",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:true}).catch(falha(box));}})
@@ -1352,113 +1387,133 @@ function telaModelos(){
   });
   raiz.append(ferr);
 
-  // 2. Modelos de Projetos e Chat (SEGUNDO)
-  raiz.append(h("div",{class:"tabs-bar",role:"tablist","aria-label":"Categorias de modelos"},[
+  function renderCartaoModeloOuAgente(a,ehLlm){
+    var ausente=cliAusente(a.id),pv=provedor(a.fornecedor);
+    var semLogin=pv&&pv.login===false;
+    var st=ausente?{cls:"err",txt:"⚠ CLI ausente"}:semLogin?{cls:"warn",txt:"⚠ Login necessário"}:{cls:"ok",txt:"● Pronto"};
+    var trocaModelo=null;
+    if(pv&&pv.modelos&&pv.modelos.length){
+      var optsM=[h("option",{value:a.modelo||"",texto:a.modelo||"modelo padrão"})];
+      pv.modelos.forEach(function(m){
+        if(m.id!==a.modelo)optsM.push(h("option",{value:m.id,texto:m.nome&&m.nome!==m.id?(m.nome+" ("+m.id+")"):m.id}));
+      });
+      optsM.push(h("option",{value:"__outro__",texto:"Outro identificador…"}));
+      var selM=h("select",{"aria-label":"Trocar identificador do modelo de "+a.nome,class:"est-text-11-5px est-p-4px-8px est-flex-1 est-min-w-140px",onchange:function(){
+        if(selM.value==="__outro__"){selM.value=a.modelo||"";abrirModalModelo(a);return;}
+        api({tipo:"salvar_agente",agente:Object.assign({},a,{modelo:selM.value})}).then(function(){
+          ok.textContent="✓ Modelo de "+a.nome+" alterado para "+selM.value;
+        }).catch(falha(box));
+      }},optsM);
+      selM.value=a.modelo||"";
+      trocaModelo=h("div",{class:"row est-gap-6px"},[
+        h("span",{class:"muted est-text-11px est-flex-shrink-0",texto:"Modelo:"}),
+        selM
+      ]);
+    }
+    return h("div",{class:"card p-card"},[
+      h("div",{class:"p-card-head"},[
+        avatar(a),
+        h("div",{class:"est-min-w-0 est-flex-1"},[
+          h("h3",{texto:a.nome}),
+          h("p",{class:"muted",texto:(pv?pv.rotulo:rotuloFornecedor(a.fornecedor))+" · "+(a.modelo||"modelo padrão")+(a.papel&&!ehLlm?" · "+a.papel:"")})
+        ]),
+        h("span",{class:"pill "+st.cls,texto:st.txt})
+      ]),
+      h("div",{class:"row est-gap-6px"},[
+        h("span",{class:"pill "+(ehLlm?"llm":"ok"),texto:ehLlm?"⚡ LLM CLI direta":"🤖 Agente ("+(rotuloFornecedor(a.fornecedor))+" → "+(papelDe(a)?nomeCurto(papelDe(a)):(a.papel||"Especialista"))+")"})
+      ]),
+      semLogin?h("p",{class:"muted est-m-0 est-text-11px",texto:pv.dica}):null,
+      !ehLlm&&papelDe(a)?h("p",{class:"muted est-m-0"},[h("span",{class:"pill accent",texto:papelDe(a).nome})," ",papelDe(a).legenda]):null,
+      trocaModelo,
+      h("div",{class:"row"},[
+        h("span",{class:"pill",texto:a.execucoes+" execuções"}),
+        h("span",{class:"pill",texto:Math.round(a.segundos/60)+" min"}),
+        h("span",{class:"pill accent",texto:"consumo configurado"})
+      ]),
+      h("div",{class:"p-card-foot"},[
+        h("span",{class:"muted",texto:E.projetos.filter(function(p){return p.agentes.indexOf(a.id)>=0;}).map(function(p){return p.nome;}).join(", ")||"Em nenhum projeto"}),
+        h("div",{class:"row"},[
+          h("button",{type:"button",class:"quiet-button",title:"Envia um prompt curto de teste para validar se esta CLI responde",texto:"Testar",onclick:function(ev){
+            var btn=ev.currentTarget;btn.disabled=true;btn.textContent="Testando…";box.textContent="";ok.textContent="";
+            api({tipo:"testar_agente",id:a.id}).then(function(r){
+              btn.disabled=false;btn.textContent="Testar";
+              ok.textContent="✓ "+a.nome+" respondeu: "+(r&&r.id?r.id:"OK!");
+            }).catch(function(err){
+              btn.disabled=false;btn.textContent="Testar";
+              box.textContent="Falha ao testar "+a.nome+": "+err.message;
+            });
+          }}),
+          h("button",{type:"button",class:"secondary-button",texto:"Editar",onclick:function(){abrirModalModelo(a);}}),
+          h("button",{type:"button",class:"quiet-button btn-parar",texto:"Excluir",onclick:function(){
+            confirmarAcao({
+              titulo:ehLlm?"Excluir LLM":"Excluir agente",
+              mensagem:"Deseja excluir \""+a.nome+"\"? Sairá de todos os projetos e chats.",
+              textoConfirmar:"Excluir",
+              perigo:true
+            }).then(function(sim){
+              if(sim)api({tipo:"excluir_agente",id:a.id}).then(function(){mostrarToast((ehLlm?"LLM":"Agente")+" excluído");});
+            });
+          }})
+        ])
+      ])
+    ]);
+  }
+
+  // NÍVEL 1B: LLMs diretas configuradas (ACIMA dos Agentes)
+  raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-12px est-mb-10px"},[
+    h("h2",{class:"est-m-0",texto:"⚡ LLMs diretas configuradas ("+llmsDiretas.length+")"}),
+    h("button",{type:"button",class:"quiet-button est-text-11-5px",texto:"+ Adicionar LLM direta",onclick:function(){abrirAssistente(null,{grupoPadrao:"projetos"});}})
+  ]));
+  if(!llmsDiretas.length){
+    raiz.append(h("div",{class:"card est-p-16px est-mb-16px"},[
+      h("p",{class:"muted est-m-0",texto:"Nenhuma LLM CLI direta cadastrada ainda. Use “Configurar automático” ou “+ Adicionar LLM direta” para manter seus modelos base acima dos Agentes."})
+    ]));
+  }else{
+    var gLlms=h("div",{class:"grid est-mb-20px"});
+    llmsDiretas.forEach(function(a){gLlms.append(renderCartaoModeloOuAgente(a,true));});
+    raiz.append(gLlms);
+  }
+
+  // NÍVEL 2 (ABAIXO DAS LLMs): Agentes especializados
+  raiz.append(h("div",{class:"tabs-bar",role:"tablist","aria-label":"Categorias de agentes"},[
     h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="projetos"),onclick:function(){abaModelos="projetos";desenhar();}},[
-      "Projetos",
+      "🤖 Agentes de Projetos",
       h("span",{class:"tab-count",texto:String(agProj.length)})
     ]),
     h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="chat"),onclick:function(){abaModelos="chat";desenhar();}},[
-      "Chat",
+      "🤖 Agentes de Chat",
       h("span",{class:"tab-count",texto:String(agChat.length)})
     ])
   ]));
 
   raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-20px est-mb-10px"},[
-    h("h2",{class:"est-m-0",texto:"Modelos de "+grupoAtual.rot+" ("+listaAgentes.length+")"}),
+    h("h2",{class:"est-m-0",texto:"🤖 Nível 2 · Agentes de "+grupoAtual.rot+" ("+listaAgentes.length+")"}),
     listaAgentes.length?h("button",{type:"button",class:"quiet-button btn-parar est-text-11-5px",texto:"Excluir todos de "+grupoAtual.rot,onclick:function(){
       confirmarAcao({
-        titulo:"Excluir todos os modelos de "+grupoAtual.rot+"?",
-        mensagem:"Todos os "+listaAgentes.length+" modelos de "+grupoAtual.rot+" serão removidos e sairão de todos os projetos.",
+        titulo:"Excluir todos os agentes de "+grupoAtual.rot+"?",
+        mensagem:"Todos os "+listaAgentes.length+" agentes de "+grupoAtual.rot+" serão removidos e sairão de todos os projetos.",
         textoConfirmar:"Excluir todos",
         perigo:true
       }).then(function(sim){
         if(!sim)return;
         api({tipo:"excluir_agentes_grupo",grupo:grupoAtual.id}).then(function(){
-          ok.textContent="✓ Todos os modelos de "+grupoAtual.rot+" foram excluídos.";
-          mostrarToast("Modelos excluídos");
+          ok.textContent="✓ Todos os agentes de "+grupoAtual.rot+" foram excluídos.";
+          mostrarToast("Agentes excluídos");
         }).catch(falha(box));
       });
     }}):null
   ]));
   if(!listaAgentes.length){
     raiz.append(h("div",{class:"card est-text-align-center est-p-28px"},[
-      h("strong",{texto:"Nenhum modelo de "+grupoAtual.rot+" cadastrado ainda"}),
-      h("p",{class:"muted est-m-6px-0-14px",texto:"Clique em “Configurar automático ("+grupoAtual.rot+")” para escolher quantos agentes criar por papel usando as ferramentas selecionadas."}),
+      h("strong",{texto:"Nenhum agente especializado de "+grupoAtual.rot+" cadastrado ainda"}),
+      h("p",{class:"muted est-m-6px-0-14px",texto:"Clique em “Configurar automático ("+grupoAtual.rot+")” para criar seus agentes conectados às LLMs selecionadas acima."}),
       h("div",{class:"row est-justify-center"},[
         h("button",{type:"button",class:"primary-button",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}})
       ])
     ]));
   }else{
     var g=h("div",{class:"grid"});
-    listaAgentes.forEach(function(a){
-      var ausente=cliAusente(a.id),pv=provedor(a.fornecedor);
-      var semLogin=pv&&pv.login===false;
-      var st=ausente?{cls:"err",txt:"⚠ CLI ausente"}:semLogin?{cls:"warn",txt:"⚠ Login necessário"}:{cls:"ok",txt:"● Pronto"};
-      var trocaModelo=null;
-      if(pv&&pv.modelos&&pv.modelos.length){
-        var optsM=[h("option",{value:a.modelo||"",texto:a.modelo||"modelo padrão"})];
-        pv.modelos.forEach(function(m){
-          if(m.id!==a.modelo)optsM.push(h("option",{value:m.id,texto:m.nome&&m.nome!==m.id?(m.nome+" ("+m.id+")"):m.id}));
-        });
-        optsM.push(h("option",{value:"__outro__",texto:"Outro identificador…"}));
-        var selM=h("select",{"aria-label":"Trocar identificador do modelo de "+a.nome,class:"est-text-11-5px est-p-4px-8px est-flex-1 est-min-w-140px",onchange:function(){
-          if(selM.value==="__outro__"){selM.value=a.modelo||"";abrirModalModelo(a);return;}
-          api({tipo:"salvar_agente",agente:Object.assign({},a,{modelo:selM.value})}).then(function(){
-            ok.textContent="✓ Modelo de "+a.nome+" alterado para "+selM.value;
-          }).catch(falha(box));
-        }},optsM);
-        selM.value=a.modelo||"";
-        trocaModelo=h("div",{class:"row est-gap-6px"},[
-          h("span",{class:"muted est-text-11px est-flex-shrink-0",texto:"Modelo:"}),
-          selM
-        ]);
-      }
-      g.append(h("div",{class:"card p-card"},[
-        h("div",{class:"p-card-head"},[
-          avatar(a),
-          h("div",{class:"est-min-w-0 est-flex-1"},[
-            h("h3",{texto:a.nome}),
-            h("p",{class:"muted",texto:(pv?pv.rotulo:rotuloFornecedor(a.fornecedor))+" · "+(a.modelo||"modelo padrão")+(a.papel?" · "+a.papel:"")})
-          ]),
-          h("span",{class:"pill "+st.cls,texto:st.txt})
-        ]),
-        semLogin?h("p",{class:"muted est-m-0 est-text-11px",texto:pv.dica}):null,
-        papelDe(a)?h("p",{class:"muted est-m-0"},[h("span",{class:"pill accent",texto:papelDe(a).nome})," ",papelDe(a).legenda]):null,
-        trocaModelo,
-        h("div",{class:"row"},[
-          h("span",{class:"pill",texto:a.execucoes+" execuções"}),
-          h("span",{class:"pill",texto:Math.round(a.segundos/60)+" min"}),
-          h("span",{class:"pill accent",texto:"consumo configurado"})
-        ]),
-        h("div",{class:"p-card-foot"},[
-          h("span",{class:"muted",texto:E.projetos.filter(function(p){return p.agentes.indexOf(a.id)>=0;}).map(function(p){return p.nome;}).join(", ")||"Em nenhum projeto"}),
-          h("div",{class:"row"},[
-            h("button",{type:"button",class:"quiet-button",title:"Envia um prompt curto de teste para validar se esta CLI responde",texto:"Testar",onclick:function(ev){
-              var btn=ev.currentTarget;btn.disabled=true;btn.textContent="Testando…";box.textContent="";ok.textContent="";
-              api({tipo:"testar_agente",id:a.id}).then(function(r){
-                btn.disabled=false;btn.textContent="Testar";
-                ok.textContent="✓ "+a.nome+" respondeu: "+(r&&r.id?r.id:"OK!");
-              }).catch(function(err){
-                btn.disabled=false;btn.textContent="Testar";
-                box.textContent="Falha ao testar "+a.nome+": "+err.message;
-              });
-            }}),
-            h("button",{type:"button",class:"secondary-button",texto:"Editar",onclick:function(){abrirModalModelo(a);}}),
-            h("button",{type:"button",class:"quiet-button btn-parar",texto:"Excluir",onclick:function(){
-              confirmarAcao({
-                titulo:"Excluir modelo",
-                mensagem:"Deseja excluir o modelo \""+a.nome+"\"? Ele sairá de todos os projetos e chats.",
-                textoConfirmar:"Excluir modelo",
-                perigo:true
-              }).then(function(sim){
-                if(sim)api({tipo:"excluir_agente",id:a.id}).then(function(){mostrarToast("Modelo excluído");});
-              });
-            }})
-          ])
-        ])
-      ]));
-    });
+    listaAgentes.forEach(function(a){g.append(renderCartaoModeloOuAgente(a,false));});
     raiz.append(g);
   }
 
@@ -2168,10 +2223,13 @@ function seletorModelos(sel,op){
   var baseAgentes=filtro
     ?E.agentes.filter(function(a){return grupoDoAgente(a)===filtro;})
     :E.agentes;
-  var validosSet=new Set(baseAgentes.map(function(a){return a.id;}));
+  var baseLlms=baseAgentes.filter(ehLlmDireta);
+  var baseEquipe=baseAgentes.filter(function(a){return !ehLlmDireta(a);});
+  var ordenados=baseLlms.concat(baseEquipe);
+  var validosSet=new Set(ordenados.map(function(a){return a.id;}));
   var marcados=new Set((sel||[]).filter(function(id){return validosSet.has(id);}).slice(0,limite));
   var cont=h("div",{class:"est-grid est-gap-8px"});
-  var wrap=h("div",{class:"chips"});
+  var wrap=h("div",{class:"est-grid est-gap-8px"});
   var contador=h("span",{class:"pill",texto:marcados.size+"/"+limite+" selecionados"});
   function redesenharChips(){
     contador.textContent=marcados.size+"/"+limite+" selecionados";
@@ -2182,39 +2240,49 @@ function seletorModelos(sel,op){
       c.setAttribute("aria-pressed",String(ativo));
     });
   }
-  if(op&&op.atalhos&&baseAgentes.length){
+  if(op&&op.atalhos&&ordenados.length){
     cont.append(h("div",{class:"row"},[
       contador,
-      h("button",{type:"button",class:"quiet-button est-p-3px-9px est-text-11px",texto:"Até o limite ("+Math.min(limite,baseAgentes.length)+")",onclick:function(){
-        marcados=new Set(baseAgentes.slice(0,limite).map(function(a){return a.id;}));
+      h("button",{type:"button",class:"quiet-button est-p-3px-9px est-text-11px",texto:"Até o limite ("+Math.min(limite,ordenados.length)+")",onclick:function(){
+        marcados=new Set(ordenados.slice(0,limite).map(function(a){return a.id;}));
         redesenharChips();
       }}),
       h("button",{type:"button",class:"quiet-button est-p-3px-9px est-text-11px",texto:"Limpar",onclick:function(){marcados=new Set();redesenharChips();}})
     ]));
   }
-  baseAgentes.forEach(function(a){
-    var c=h("button",{
-      type:"button",
-      "data-ag":a.id,
-      class:"chip"+(marcados.has(a.id)?" sel":""),
-      "aria-pressed":String(marcados.has(a.id)),
-      texto:a.nome+(a.modelo?" · "+a.modelo:"")+(cliAusente(a.id)?" (CLI ausente)":"")
-    });
-    c.addEventListener("click",function(){
-      if(marcados.has(a.id)){
-        marcados.delete(a.id);
-      }else{
-        if(marcados.size>=limite){
-          mostrarToast("Limite máximo de "+limite+" agentes atingido nesta sala.");
-          return;
+  function renderGrupoChips(titulo,lista,clsBadge){
+    if(!lista.length)return;
+    var sec=h("div",{class:"est-grid est-gap-6px"});
+    sec.append(h("span",{class:"muted est-text-11px est-weight-600",texto:titulo}));
+    var chipsRow=h("div",{class:"chips"});
+    lista.forEach(function(a){
+      var c=h("button",{
+        type:"button",
+        "data-ag":a.id,
+        class:"chip"+(marcados.has(a.id)?" sel":""),
+        "aria-pressed":String(marcados.has(a.id)),
+        texto:a.nome+(a.modelo?" · "+a.modelo:"")+(cliAusente(a.id)?" (CLI ausente)":"")
+      });
+      c.addEventListener("click",function(){
+        if(marcados.has(a.id)){
+          marcados.delete(a.id);
+        }else{
+          if(marcados.size>=limite){
+            mostrarToast("Limite máximo de "+limite+" itens atingido nesta sala.");
+            return;
+          }
+          marcados.add(a.id);
         }
-        marcados.add(a.id);
-      }
-      redesenharChips();
+        redesenharChips();
+      });
+      chipsRow.append(c);
     });
-    wrap.append(c);
-  });
-  if(!baseAgentes.length)wrap.append(h("span",{class:"muted"},["Nenhum modelo de "+(filtro==="chat"?"Chat":"Projetos")+" cadastrado ainda. ",h("a",{href:"modelos",texto:"Cadastrar modelos de IA"})]));
+    sec.append(chipsRow);
+    wrap.append(sec);
+  }
+  renderGrupoChips("⚡ LLMs (topo da cadeia)",baseLlms);
+  renderGrupoChips("🤖 Agentes especializados (abaixo das LLMs)",baseEquipe);
+  if(!ordenados.length)wrap.append(h("span",{class:"muted"},["Nenhuma LLM ou Agente de "+(filtro==="chat"?"Chat":"Projetos")+" cadastrado ainda. ",h("a",{href:"modelos",texto:"Cadastrar LLMs & Agentes"})]));
   cont.append(wrap);
   cont.valor=function(){return Array.from(marcados);};
   return cont;
@@ -2592,14 +2660,30 @@ function statusModeloNoProjeto(p,id){
   return {ocupado:false,cls:"dot-ok",rot:"ocioso",texto:"Livre · pronto"};
 }
 
+function opcoesSelecaoLlmEAgentes(ids,selectedId,emptyLabel){
+  var out=[h("option",{value:"",selected:!selectedId,texto:emptyLabel||"— sem responsável (fila) —"})];
+  var llms=ids.filter(function(id){return ehLlmDireta(agente(id));});
+  var ags=ids.filter(function(id){return !ehLlmDireta(agente(id));});
+  if(llms.length){
+    out.push(h("optgroup",{label:"⚡ LLMs (topo da cadeia)"},llms.map(function(id){
+      return h("option",{value:id,selected:selectedId===id,texto:nomeAutor(id)});
+    })));
+  }
+  if(ags.length){
+    out.push(h("optgroup",{label:"🤖 Agentes especializados"},ags.map(function(id){
+      return h("option",{value:id,selected:selectedId===id,texto:nomeAutor(id)});
+    })));
+  }
+  return out;
+}
+
 function abrirModalTarefa(p,t){
   abrirModal("Editar tarefa",function(card){
     var box=erroBox();
     var tit=h("input",{required:true,value:t.titulo});
     var desc=h("textarea",{class:"est-min-h-110px"});desc.value=t.descricao||"";
-    var ag=h("select",{},[h("option",{value:"",texto:"— sem modelo (fila) —"})].concat(
-      p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).map(function(id){return h("option",{value:id,selected:t.agente===id,texto:nomeAutor(id)});})
-    ));
+    var idsProj=p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
+    var ag=h("select",{},opcoesSelecaoLlmEAgentes(idsProj,t.agente,"— sem modelo (fila) —"));
     card.append(h("form",{class:"est-grid est-gap-11px",onsubmit:function(ev){
       ev.preventDefault();
       api({tipo:"salvar_tarefa",tarefa:{id:t.id,projeto:p.id,titulo:tit.value,descricao:desc.value,agente:ag.value||null}})
@@ -2659,11 +2743,10 @@ function renderCartaoTarefa(p,t,box){
   var ag=t.agente?agente(t.agente):null;
   var hib=agenteHibernando(p,ag);
 
-  var sel=h("select",{title:"Atribuir ou redistribuir modelo",onchange:function(){
+  var idsProj=p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
+  var sel=h("select",{title:"Atribuir ou redistribuir LLM / Agente",onchange:function(){
     api({tipo:"atribuir",tarefa:t.id,agente:sel.value||null}).catch(falha(box));
-  }},[h("option",{value:"",selected:!t.agente,texto:"— sem modelo —"})].concat(
-    p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";}).map(function(id){return h("option",{value:id,selected:t.agente===id,texto:nomeAutor(id)});})
-  ));
+  }},opcoesSelecaoLlmEAgentes(idsProj,t.agente,"— sem responsável —"));
 
   var liveMsg=t.progresso||(st==="executando"?"Executando agora…":"");
   var card=h("div",{class:"task-card task-st-"+st,draggable:"true"},[
@@ -2719,142 +2802,527 @@ function renderCartaoTarefa(p,t,box){
   return card;
 }
 
-/* ---------------------------------------------------------------- multi-terminal estilo Herdr */
-var ATALHOS_TERMINAL=["git status","git log --oneline -5","ls -la","cargo test","gh auth status"];
-function garantirTerminais(p){
-  if(TERMS.projeto!==p.id||!TERMS.tabs.length){
-    TERMS.projeto=p.id;
-    TERMS.seq=1;
-    TERMS.ativo=0;
-    TERMS.split=false;
-    TERMS.tabs=[criarAbaTerminal(p,"term-1")];
+/* ---------------------------------------------------------------- multi-terminal real PTY + xterm.js */
+function b64ToBytes(b64){
+  if(!b64)return new Uint8Array(0);
+  var bin=atob(b64),out=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64(str){
+  var bytes=new TextEncoder().encode(String(str||""));
+  var chunks=[],step=0x8000;
+  for(var i=0;i<bytes.length;i+=step){
+    chunks.push(String.fromCharCode.apply(null,bytes.subarray(i,i+step)));
   }
+  return btoa(chunks.join(""));
 }
-function criarAbaTerminal(p,nome){
-  return {
-    id:"t"+(TERMS.seq++),
-    nome:nome||("term-"+(TERMS.tabs.length+1)),
-    pasta:p.pasta||"",
-    linhas:[],
-    ocupado:false,
-    historico:[],
-    pos:-1,
-    rascunho:""
-  };
-}
-function rodarNoTerminalAba(tab,cmd,p){
-  cmd=String(cmd||"").trim();
-  if(!cmd||tab.ocupado)return;
-  if(cmd==="clear"||cmd==="cls"){tab.linhas=[];tab.rascunho="";desenhar();return;}
-  tab.historico.push(cmd);tab.pos=-1;tab.rascunho="";
-  tab.linhas.push({tipo:"cmd",pasta:tab.pasta,texto:cmd});
-  tab.ocupado=true;rolarFim=true;desenhar();
-  requisicao("estacao/api/terminal",{
-    method:"POST",credentials:"same-origin",
-    headers:{"Content-Type":"application/json","X-Estacao-UI":"1","X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")},
-    body:JSON.stringify({pasta:tab.pasta||"",comando:cmd})
+function termPost(url,body){
+  return requisicao(url,{
+    method:"POST",
+    credentials:"same-origin",
+    headers:{
+      "Content-Type":"application/json",
+      "X-Estacao-UI":"1",
+      "X-CSRF-Token":decodeURIComponent(cookie("ai_memory_csrf")||"")
+    },
+    body:JSON.stringify(body||{})
   }).then(function(r){
     if(!r.ok)return r.text().then(function(t){throw new Error(t||("Erro "+r.status));});
-    return r.json();
-  }).then(function(r){
-    tab.pasta=r.pasta;
-    if(r.saida)tab.linhas.push({tipo:r.codigo===0?"saida":"erro",texto:r.saida});
-    if(r.codigo!==0&&r.codigo!=null)tab.linhas.push({tipo:"info",texto:"(código de saída "+r.codigo+")"});
-  }).catch(function(e){
-    tab.linhas.push({tipo:"erro",texto:e.message});
-  }).then(function(){
-    if(tab.linhas.length>400)tab.linhas=tab.linhas.slice(-400);
-    tab.ocupado=false;rolarFim=true;desenhar();
+    return r.status===204?null:r.json();
   });
 }
-
-function renderInstanciaTerminal(tab,p,isAtivo){
-  var saida=h("div",{class:"term-saida","data-rolagem":"terminal-"+tab.id,role:"log","aria-live":"polite"});
-  if(!tab.linhas.length){
-    saida.append(h("div",{class:"t-info",texto:"["+tab.nome+"] Multi-terminal integrado · bash/sh no Linux, PowerShell no Windows. Cada aba mantém seu diretório e histórico."}));
+function atualizarBadgeStatusTerminal(){
+  var badgeProj=raiz.querySelector(".chan[aria-selected='true'] .chan-meta small");
+  if(PAG==="projeto"&&aba==="terminal"){
+    var sub=raiz.querySelector(".chan-term-btn small");
+    if(sub)sub.textContent=TERMS.sessions.filter(function(s){return s.vivo;}).length+" ativo(s) · "+TERMS.sessions.length+" aba(s)";
+    var st=raiz.querySelector(".status-cli-term");
+    if(st)st.textContent="multi-terminal ("+TERMS.sessions.length+")";
   }
-  tab.linhas.forEach(function(l){
-    if(l.tipo==="cmd")saida.append(h("div",{class:"t-cmd"},[h("span",{class:"t-pasta",texto:(l.pasta||"~")+" "}),h("span",{class:"t-prompt",texto:"$ "}),l.texto]));
-    else saida.append(h("div",{class:"t-"+l.tipo,texto:l.texto}));
-  });
-  if(tab.ocupado)saida.append(h("div",{class:"t-info",texto:"⠋ executando…"}));
-  var entrada=h("input",{id:isAtivo?"term-entrada":"term-entrada-"+tab.id,class:"term-input",autocomplete:"off",spellcheck:"false","aria-label":"Comando em "+tab.nome,placeholder:tab.ocupado?"aguarde o comando terminar…":"comando em "+tab.nome+" (Enter executa)"});
-  entrada.value=tab.rascunho;
-  entrada.addEventListener("input",function(){tab.rascunho=entrada.value;});
-  entrada.addEventListener("keydown",function(ev){
-    if(ev.isComposing)return;
-    if(ev.key==="Enter"){ev.preventDefault();rodarNoTerminalAba(tab,entrada.value,p);}
-    else if(ev.key==="ArrowUp"||ev.key==="ArrowDown"){
-      if(!tab.historico.length)return;
-      ev.preventDefault();
-      var n=tab.historico.length;
-      tab.pos=ev.key==="ArrowUp"?(tab.pos<0?n-1:Math.max(0,tab.pos-1)):(tab.pos<0?-1:tab.pos+1);
-      if(tab.pos>=n)tab.pos=-1;
-      entrada.value=tab.pos<0?"":tab.historico[tab.pos];tab.rascunho=entrada.value;
+}
+function enviarEntradaTerminal(id,texto){
+  var view=TERMS.views.get(id);
+  if(!view)return;
+  view.pendingInput+=texto;
+  if(view.inputTimer)return;
+  view.inputTimer=setTimeout(function(){
+    var chunk=view.pendingInput;
+    view.pendingInput="";
+    view.inputTimer=null;
+    if(!chunk)return;
+    view.writeChain=view.writeChain.then(function(){
+      return termPost("estacao/api/terminais/entrada",{id:id,dados_b64:bytesToB64(chunk)}).catch(function(){});
+    });
+  },6);
+}
+function redimensionarTerminal(id,cols,rows){
+  var view=TERMS.views.get(id);
+  if(!view)return;
+  clearTimeout(view.resizeTimer);
+  view.resizeTimer=setTimeout(function(){
+    termPost("estacao/api/terminais/redimensionar",{id:id,cols:cols,rows:rows}).catch(function(){});
+  },70);
+}
+function ajustarTodosXterms(){
+  TERMS.views.forEach(function(view){
+    if(view.hostEl&&view.hostEl.isConnected&&view.fitAddon){
+      try{
+        view.fitAddon.fit();
+      }catch(_){}
     }
   });
-  return h("div",{class:"herdr-term-pane"+(isAtivo?" active":""),onclick:function(){
-    var idx=TERMS.tabs.indexOf(tab);
-    if(idx>=0&&TERMS.ativo!==idx){TERMS.ativo=idx;desenhar();}
+}
+function conectarStreamTerminal(sessao,view){
+  if(view.ctrl)view.ctrl.abort();
+  var ctrl=new AbortController();
+  view.ctrl=ctrl;
+  requisicao("estacao/api/terminais/"+encodeURIComponent(sessao.id)+"/stream",{
+    credentials:"same-origin",
+    signal:ctrl.signal
+  }).then(function(resp){
+    if(!resp.ok||!resp.body)throw new Error("Erro ao conectar terminal ("+resp.status+")");
+    var reader=resp.body.getReader();
+    var dec=new TextDecoder();
+    var buf="";
+    function processarBloco(raw){
+      if(!raw.trim())return;
+      var evName="message",dataLines=[];
+      raw.split(/\r?\n/).forEach(function(ln){
+        if(ln.startsWith("event:"))evName=ln.slice(6).trim();
+        else if(ln.startsWith("data:"))dataLines.push(ln.slice(5).trimStart());
+      });
+      var payload=dataLines.join("\n");
+      if(evName==="init"){
+        try{
+          var parsed=JSON.parse(payload);
+          if(parsed.info)Object.assign(sessao,parsed.info);
+          if(view.term){
+            view.term.reset();
+            if(parsed.scrollback_b64)view.term.write(b64ToBytes(parsed.scrollback_b64));
+          }
+          atualizarStageTerminalSeVisivel();
+        }catch(_){}
+      }else if(evName==="out"){
+        var bytes=b64ToBytes(payload);
+        if(view.term)view.term.write(bytes);
+        else if(view.fallbackPre)view.fallbackPre.textContent+=new TextDecoder().decode(bytes);
+      }else if(evName==="exit"){
+        var code="?";
+        try{
+          var ex=JSON.parse(payload);
+          if(ex&&ex.codigo!=null)code=ex.codigo;
+        }catch(_){}
+        sessao.vivo=false;
+        sessao.codigo=typeof code==="number"?code:null;
+        if(view.term)view.term.write("\r\n\x1b[33m[sessão encerrada · código "+code+"]\x1b[0m\r\n");
+        atualizarStageTerminalSeVisivel();
+      }
+    }
+    function ler(){
+      return reader.read().then(function(res){
+        if(res.done)return;
+        buf+=dec.decode(res.value,{stream:true});
+        var sep;
+        while((sep=buf.indexOf("\n\n"))>=0){
+          var bloco=buf.slice(0,sep);
+          buf=buf.slice(sep+2);
+          processarBloco(bloco);
+        }
+        return ler();
+      });
+    }
+    return ler();
+  }).catch(function(err){
+    if(err&&err.name==="AbortError")return;
+    if(view.term)view.term.write("\r\n\x1b[31m[conexão interrompida: "+(err&&err.message?err.message:"erro")+"]\x1b[0m\r\n");
+  });
+}
+function criarOuObterViewTerminal(sessao){
+  var existing=TERMS.views.get(sessao.id);
+  if(existing){
+    if(existing.term&&existing.term.options.fontSize!==TERMS.fontSize){
+      existing.term.options.fontSize=TERMS.fontSize;
+      try{existing.fitAddon?.fit();}catch(_){}
+    }
+    return existing;
+  }
+  var hostEl=h("div",{class:"herdr-xterm-host"});
+  var view={
+    id:sessao.id,
+    hostEl:hostEl,
+    term:null,
+    fitAddon:null,
+    fallbackPre:null,
+    ctrl:null,
+    resizeObs:null,
+    resizeTimer:null,
+    inputTimer:null,
+    pendingInput:"",
+    writeChain:Promise.resolve()
+  };
+  if(typeof window!=="undefined"&&typeof window.Terminal==="function"){
+    var term=new window.Terminal({
+      cursorBlink:true,
+      fontSize:TERMS.fontSize,
+      fontFamily:'"Management Mono", ui-monospace, "Cascadia Code", "JetBrains Mono", monospace',
+      scrollback:5000,
+      allowProposedApi:true,
+      theme:{
+        background:"#07090f",
+        foreground:"#e2e8f0",
+        cursor:"#22d3ee",
+        cursorAccent:"#07090f",
+        selectionBackground:"rgba(56,189,248,0.28)",
+        black:"#1e293b",
+        red:"#f43f5e",
+        green:"#10b981",
+        yellow:"#eab308",
+        blue:"#3b82f6",
+        magenta:"#a855f7",
+        cyan:"#06b6d4",
+        white:"#e2e8f0",
+        brightBlack:"#64748b",
+        brightRed:"#fb7185",
+        brightGreen:"#34d399",
+        brightYellow:"#facc15",
+        brightBlue:"#60a5fa",
+        brightMagenta:"#c084fc",
+        brightCyan:"#22d3ee",
+        brightWhite:"#ffffff"
+      }
+    });
+    var fitAddon=window.FitAddon&&typeof window.FitAddon.FitAddon==="function"?new window.FitAddon.FitAddon():null;
+    if(fitAddon)term.loadAddon(fitAddon);
+    term.open(hostEl);
+    term.onData(function(data){enviarEntradaTerminal(sessao.id,data);});
+    term.onBinary(function(data){enviarEntradaTerminal(sessao.id,data);});
+    term.onResize(function(sz){
+      sessao.cols=sz.cols;
+      sessao.rows=sz.rows;
+      redimensionarTerminal(sessao.id,sz.cols,sz.rows);
+    });
+    if(typeof ResizeObserver==="function"){
+      var ro=new ResizeObserver(function(){
+        if(hostEl.isConnected&&fitAddon){
+          try{fitAddon.fit();}catch(_){}
+        }
+      });
+      ro.observe(hostEl);
+      view.resizeObs=ro;
+    }
+    view.term=term;
+    view.fitAddon=fitAddon;
+  }else{
+    var pre=h("pre",{class:"term-saida",texto:""});
+    view.fallbackPre=pre;
+    hostEl.append(pre);
+  }
+  TERMS.views.set(sessao.id,view);
+  conectarStreamTerminal(sessao,view);
+  return view;
+}
+function descartarViewTerminal(id){
+  var view=TERMS.views.get(id);
+  if(!view)return;
+  if(view.ctrl)view.ctrl.abort();
+  if(view.resizeObs)view.resizeObs.disconnect();
+  if(view.term)try{view.term.dispose();}catch(_){}
+  TERMS.views.delete(id);
+}
+function atualizarStageTerminalSeVisivel(){
+  if(TERMS.stageEl&&TERMS.stageEl.isConnected){
+    preencherStageTerminal(TERMS.stageEl,TERMS.stageProj||null);
+    requestAnimationFrame(ajustarTodosXterms);
+  }else{
+    atualizarBadgeStatusTerminal();
+  }
+}
+function carregarTerminais(projCtx){
+  if(TERMS.carregando)return Promise.resolve(TERMS.sessions);
+  TERMS.carregando=true;
+  TERMS.erro="";
+  return requisicao("estacao/api/terminais",{credentials:"same-origin",cache:"no-store"})
+    .then(function(r){
+      if(!r.ok)throw new Error("Erro ao listar terminais ("+r.status+")");
+      return r.json();
+    })
+    .then(function(lista){
+      TERMS.sessions=Array.isArray(lista)?lista:[];
+      TERMS.inicializado=true;
+      var idsAtivos=new Set(TERMS.sessions.map(function(s){return s.id;}));
+      Array.from(TERMS.views.keys()).forEach(function(id){if(!idsAtivos.has(id))descartarViewTerminal(id);});
+      if(TERMS.sessions.length&&!idsAtivos.has(TERMS.ativoId)){
+        TERMS.ativoId=TERMS.sessions[0].id;
+      }
+      var autoKey=projCtx?projCtx.id:"__global__";
+      if(!TERMS.sessions.length&&!TERMS.autoAbertaPara.has(autoKey)){
+        TERMS.autoAbertaPara.add(autoKey);
+        return abrirNovoTerminal({
+          pasta:projCtx&&projCtx.pasta?projCtx.pasta:"",
+          projetoId:projCtx?projCtx.id:"",
+          nome:projCtx?(projCtx.nome+" #1"):"Terminal 1"
+        },projCtx);
+      }
+      atualizarStageTerminalSeVisivel();
+      return TERMS.sessions;
+    })
+    .catch(function(err){
+      TERMS.erro=err&&err.message?err.message:"Falha ao carregar terminais.";
+      atualizarStageTerminalSeVisivel();
+    })
+    .finally(function(){TERMS.carregando=false;});
+}
+function abrirNovoTerminal(opts,projCtx){
+  opts=opts||{};
+  return termPost("estacao/api/terminais/abrir",{
+    nome:opts.nome||null,
+    projeto_id:opts.projetoId||"",
+    pasta:opts.pasta||"",
+    cols:110,
+    rows:30,
+    comando:opts.comando||null
+  }).then(function(info){
+    TERMS.sessions.push(info);
+    TERMS.ativoId=info.id;
+    TERMS.inicializado=true;
+    TERMS.erro="";
+    atualizarStageTerminalSeVisivel();
+    setTimeout(function(){
+      var v=TERMS.views.get(info.id);
+      if(v&&v.term)v.term.focus();
+    },40);
+    return info;
+  }).catch(function(err){
+    TERMS.erro=err&&err.message?err.message:"Não foi possível abrir o terminal.";
+    mostrarToast(TERMS.erro);
+    atualizarStageTerminalSeVisivel();
+  });
+}
+function fecharTerminalSessao(id,projCtx){
+  return termPost("estacao/api/terminais/fechar",{id:id}).then(function(){
+    descartarViewTerminal(id);
+    TERMS.sessions=TERMS.sessions.filter(function(s){return s.id!==id;});
+    if(TERMS.ativoId===id){
+      TERMS.ativoId=TERMS.sessions.length?TERMS.sessions[0].id:"";
+    }
+    if(TERMS.sessions.length<2)TERMS.layout="single";
+    atualizarStageTerminalSeVisivel();
+  }).catch(function(err){
+    mostrarToast(err&&err.message?err.message:"Erro ao fechar terminal.");
+  });
+}
+function abrirModalRenomearTerminal(sessao){
+  abrirModal("Renomear terminal",function(card){
+    var box=erroBox();
+    var inp=h("input",{required:true,value:sessao.nome,placeholder:"Ex.: Build, Testes, Claude Code"});
+    card.append(h("form",{class:"est-grid est-gap-10px",onsubmit:function(ev){
+      ev.preventDefault();
+      termPost("estacao/api/terminais/renomear",{id:sessao.id,nome:inp.value}).then(function(info){
+        Object.assign(sessao,info);
+        fecharModal();
+        atualizarStageTerminalSeVisivel();
+      }).catch(falha(box));
+    }},[
+      campo("Nome da aba",inp),
+      box,
+      h("div",{class:"row est-justify-flex-end"},[
+        h("button",{type:"button",class:"secondary-button",texto:"Cancelar",onclick:tentarFecharModal}),
+        h("button",{type:"submit",class:"primary-button",texto:"Salvar"})
+      ])
+    ]));
+  });
+}
+function renderPainelXterm(sessao,isAtivo,projCtx){
+  var view=criarOuObterViewTerminal(sessao);
+  var pane=h("div",{class:"herdr-term-pane"+(isAtivo?" active":""),onmousedown:function(){
+    if(TERMS.ativoId!==sessao.id){
+      TERMS.ativoId=sessao.id;
+      atualizarStageTerminalSeVisivel();
+    }
+    if(view.term)setTimeout(function(){view.term.focus();},0);
   }},[
     h("div",{class:"term-barra"},[
-      h("span",{class:"herdr-term-badge",texto:tab.nome}),
-      h("span",{class:"mono corta",title:tab.pasta||"~",texto:"▸ "+(tab.pasta||"~")}),
+      h("span",{class:"dot "+(sessao.vivo?"dot-ok":"dot-off"),title:sessao.vivo?"Shell ativo":"Sessão encerrada"}),
+      h("span",{class:"herdr-term-badge",texto:sessao.nome}),
+      h("span",{class:"pill est-p-1px-6px est-text-10px",texto:sessao.shell||"sh"}),
+      h("span",{class:"mono corta",title:sessao.pasta||"~",texto:sessao.pasta||"~"}),
       h("span",{class:"spacer"}),
-      p.pasta?h("button",{type:"button",class:"quiet-button",texto:"Raiz",onclick:function(){tab.pasta=p.pasta;desenhar();}}):null,
-      h("button",{type:"button",class:"quiet-button",texto:"Limpar",onclick:function(){tab.linhas=[];desenhar();}})
-    ]),
-    saida,
-    h("div",{class:"term-atalhos"},ATALHOS_TERMINAL.map(function(c){
-      return h("button",{type:"button",class:"mention-btn",texto:c,disabled:tab.ocupado,onclick:function(){rodarNoTerminalAba(tab,c,p);}});
-    })),
-    h("div",{class:"composer-bar term-linha"},[h("span",{class:"t-prompt",texto:"$"}),entrada])
-  ]);
-}
-
-function painelTerminal(p){
-  garantirTerminais(p);
-  if(TERMS.ativo>=TERMS.tabs.length)TERMS.ativo=Math.max(0,TERMS.tabs.length-1);
-  var tabBar=h("div",{class:"herdr-tabs"},TERMS.tabs.map(function(t,idx){
-    return h("div",{class:"herdr-tab"+(idx===TERMS.ativo?" active":""),onclick:function(){TERMS.ativo=idx;desenhar();}},[
-      h("span",{class:"dot "+(t.ocupado?"dot-busy":"dot-ok")}),
-      h("span",{texto:t.nome}),
-      TERMS.tabs.length>1?h("button",{type:"button",class:"herdr-tab-close",title:"Fechar "+t.nome,texto:"✕",onclick:function(ev){
+      sessao.vivo
+        ? h("button",{type:"button",class:"quiet-button",title:"Enviar interrupção Ctrl+C",texto:"Ctrl+C",onclick:function(ev){
+            ev.stopPropagation();
+            enviarEntradaTerminal(sessao.id,"\x03");
+            if(view.term)view.term.focus();
+          }})
+        : h("button",{type:"button",class:"secondary-button est-p-2px-8px est-text-11px",title:"Abrir novo shell nesta pasta",texto:"↻ Reiniciar",onclick:function(ev){
+            ev.stopPropagation();
+            var pasta=sessao.pasta,nome=sessao.nome,projId=sessao.projeto_id||(projCtx?projCtx.id:"");
+            fecharTerminalSessao(sessao.id,projCtx).then(function(){
+              return abrirNovoTerminal({pasta:pasta,projetoId:projId,nome:nome},projCtx);
+            });
+          }}),
+      h("button",{type:"button",class:"quiet-button",title:"Copiar texto selecionado",texto:"Copiar",onclick:function(ev){
         ev.stopPropagation();
-        TERMS.tabs.splice(idx,1);
-        if(TERMS.ativo>=TERMS.tabs.length)TERMS.ativo=TERMS.tabs.length-1;
-        if(TERMS.tabs.length<2)TERMS.split=false;
-        desenhar();
-      }}):null
+        var sel=view.term&&view.term.getSelection?view.term.getSelection():"";
+        if(sel&&navigator.clipboard){navigator.clipboard.writeText(sel);mostrarToast("Copiado do terminal");}
+      }}),
+      h("button",{type:"button",class:"quiet-button",title:"Limpar tela (Ctrl+L)",texto:"Limpar",onclick:function(ev){
+        ev.stopPropagation();
+        if(view.term)view.term.clear();
+        if(view.term)view.term.focus();
+      }})
+    ]),
+    view.hostEl
+  ]);
+  return pane;
+}
+function preencherStageTerminal(stage,projCtx){
+  TERMS.stageEl=stage;
+  TERMS.stageProj=projCtx||null;
+  var ativoIdx=TERMS.sessions.findIndex(function(s){return s.id===TERMS.ativoId;});
+  if(ativoIdx<0&&TERMS.sessions.length){
+    ativoIdx=0;
+    TERMS.ativoId=TERMS.sessions[0].id;
+  }
+
+  var pastaPadrao=projCtx&&projCtx.pasta?projCtx.pasta:"";
+  var tabBar=h("div",{class:"herdr-tabs"},TERMS.sessions.map(function(s){
+    var isAtivo=s.id===TERMS.ativoId;
+    return h("div",{class:"herdr-tab"+(isAtivo?" active":""),onclick:function(){
+      TERMS.ativoId=s.id;
+      atualizarStageTerminalSeVisivel();
+      setTimeout(function(){var v=TERMS.views.get(s.id);if(v&&v.term)v.term.focus();},20);
+    },ondblclick:function(ev){
+      ev.stopPropagation();
+      abrirModalRenomearTerminal(s);
+    }},[
+      h("span",{class:"dot "+(s.vivo?"dot-ok":"dot-off")}),
+      h("span",{texto:s.nome}),
+      isAtivo?h("button",{type:"button",class:"herdr-tab-close",title:"Renomear "+s.nome,texto:"✎",onclick:function(ev){
+        ev.stopPropagation();
+        abrirModalRenomearTerminal(s);
+      }}):null,
+      h("button",{type:"button",class:"herdr-tab-close",title:"Fechar "+s.nome,texto:"✕",onclick:function(ev){
+        ev.stopPropagation();
+        fecharTerminalSessao(s.id,projCtx);
+      }})
     ]);
   }).concat([
-    h("button",{type:"button",class:"herdr-tab-add",title:"Abrir novo terminal",texto:"+ Terminal",onclick:function(){
-      var nova=criarAbaTerminal(p,"term-"+TERMS.seq);
-      TERMS.tabs.push(nova);
-      TERMS.ativo=TERMS.tabs.length-1;
-      desenhar();
+    h("button",{type:"button",class:"herdr-tab-add",title:"Abrir novo terminal PTY real",texto:"+ Terminal",onclick:function(){
+      abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
     }}),
-    h("button",{type:"button",class:"herdr-tab-split"+(TERMS.split?" active":""),title:"Dividir tela com 2 terminais lado a lado",texto:TERMS.split?"⊟ Unir":"⊞ Dividir",onclick:function(){
-      if(!TERMS.split&&TERMS.tabs.length<2){
-        TERMS.tabs.push(criarAbaTerminal(p,"term-"+TERMS.seq));
+    h("button",{type:"button",class:"herdr-tab-split herdr-tab-split-first"+(TERMS.layout==="single"?" active":""),title:"1 terminal por vez",texto:"▢ 1x",onclick:function(){
+      TERMS.layout="single";
+      atualizarStageTerminalSeVisivel();
+    }}),
+    h("button",{type:"button",class:"herdr-tab-split"+(TERMS.layout==="split2"?" active":""),title:"Dividir 2 terminais lado a lado",texto:"⊞ 2x",onclick:function(){
+      TERMS.layout="split2";
+      if(TERMS.sessions.length<2){
+        abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
+      }else{
+        atualizarStageTerminalSeVisivel();
       }
-      TERMS.split=!TERMS.split;
-      desenhar();
+    }}),
+    h("button",{type:"button",class:"herdr-tab-split"+(TERMS.layout==="grid4"?" active":""),title:"Grade com até 4 terminais simultâneos",texto:"⊞ 4x",onclick:function(){
+      TERMS.layout="grid4";
+      if(TERMS.sessions.length<2){
+        abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
+      }else{
+        atualizarStageTerminalSeVisivel();
+      }
+    }}),
+    h("button",{type:"button",class:"herdr-tab-split",title:"Diminuir fonte",texto:"A-",onclick:function(){
+      TERMS.fontSize=Math.max(10,TERMS.fontSize-1);
+      atualizarStageTerminalSeVisivel();
+    }}),
+    h("button",{type:"button",class:"herdr-tab-split",title:"Aumentar fonte",texto:"A+",onclick:function(){
+      TERMS.fontSize=Math.min(20,TERMS.fontSize+1);
+      atualizarStageTerminalSeVisivel();
     }})
   ]));
 
-  var ativoTab=TERMS.tabs[TERMS.ativo];
   var body;
-  if(TERMS.split&&TERMS.tabs.length>=2){
-    var segundoIdx=TERMS.ativo===0?1:0;
+  if(TERMS.erro&&!TERMS.sessions.length){
+    body=h("div",{class:"herdr-single-grid est-p-16px"},[
+      h("p",{class:"erro",texto:TERMS.erro}),
+      h("button",{type:"button",class:"primary-button est-justify-self-start",texto:"+ Abrir Terminal",onclick:function(){
+        abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
+      }})
+    ]);
+  }else if(!TERMS.sessions.length){
+    body=h("div",{class:"herdr-single-grid est-p-24px est-text-align-center"},[
+      h("p",{class:"muted",texto:TERMS.inicializado?"Nenhum terminal aberto nesta sessão.":"Iniciando terminal PTY real…"}),
+      TERMS.inicializado?h("button",{type:"button",class:"primary-button est-m-auto",texto:"+ Abrir primeiro terminal",onclick:function(){
+        abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
+      }}):null
+    ]);
+  }else if(TERMS.layout==="grid4"&&TERMS.sessions.length>=2){
+    var vis4=TERMS.sessions.slice(0,4);
+    if(!vis4.some(function(s){return s.id===TERMS.ativoId;}))vis4[3]=TERMS.sessions[ativoIdx];
+    body=h("div",{class:"herdr-quad-grid"},vis4.map(function(s){
+      return renderPainelXterm(s,s.id===TERMS.ativoId,projCtx);
+    }));
+  }else if(TERMS.layout==="split2"&&TERMS.sessions.length>=2){
+    var segIdx=ativoIdx===0?1:0;
     body=h("div",{class:"herdr-split-grid"},[
-      renderInstanciaTerminal(ativoTab,p,true),
-      renderInstanciaTerminal(TERMS.tabs[segundoIdx],p,false)
+      renderPainelXterm(TERMS.sessions[ativoIdx],true,projCtx),
+      renderPainelXterm(TERMS.sessions[segIdx],false,projCtx)
     ]);
   }else{
-    body=h("div",{class:"herdr-single-grid"},[renderInstanciaTerminal(ativoTab,p,true)]);
+    body=h("div",{class:"herdr-single-grid"},[
+      renderPainelXterm(TERMS.sessions[ativoIdx],true,projCtx)
+    ]);
   }
-  return [tabBar,body];
+  stage.replaceChildren(tabBar,body);
+  requestAnimationFrame(function(){
+    ajustarTodosXterms();
+    var activeView=TERMS.views.get(TERMS.ativoId);
+    if(activeView&&activeView.term)activeView.term.focus();
+  });
+}
+function criarStageTerminal(key,projCtx){
+  TERMS.stageKey=key;
+  var stage=h("div",{class:"herdr-term-stage","data-term-key":key});
+  preencherStageTerminal(stage,projCtx);
+  if(!TERMS.inicializado)carregarTerminais(projCtx);
+  else if(!TERMS.sessions.length&&projCtx&&!TERMS.autoAbertaPara.has(projCtx.id)){
+    TERMS.autoAbertaPara.add(projCtx.id);
+    abrirNovoTerminal({pasta:projCtx.pasta||"",projetoId:projCtx.id,nome:projCtx.nome+" #1"},projCtx);
+  }
+  return stage;
+}
+function painelTerminal(p){
+  return [criarStageTerminal("proj:"+p.id,p)];
+}
+function telaTerminal(){
+  limpar3D();
+  var projs=(E&&E.projetos||[]).filter(function(p){return !ehChat(p)&&p.pasta;});
+  var selPasta=h("select",{class:"est-text-12px est-p-5px-8px",style:"max-width:280px;",ariaLabel:"Pasta para novo terminal"},[
+    h("option",{value:"",texto:"Pasta pessoal (~)"})
+  ].concat(projs.map(function(p){
+    return h("option",{value:p.pasta,texto:p.nome+" ("+p.pasta+")"});
+  })));
+  var wrap=h("div",{class:"est-term-page"},[
+    h("div",{class:"est-term-page-head"},[
+      h("div",{class:"row est-gap-10px"},[
+        h("h1",{texto:">_ Multi-Terminal"}),
+        h("span",{class:"pill ok",texto:"PTY interativo real · múltiplas abas"})
+      ]),
+      h("div",{class:"row"},[
+        selPasta,
+        h("button",{type:"button",class:"primary-button est-p-6px-12px est-text-12px",texto:"+ Novo Terminal",onclick:function(){
+          var projMatch=projs.find(function(p){return p.pasta===selPasta.value;});
+          abrirNovoTerminal({
+            pasta:selPasta.value||"",
+            projetoId:projMatch?projMatch.id:""
+          },projMatch||null);
+        }}),
+        h("button",{type:"button",class:"secondary-button est-p-6px-10px est-text-12px",title:"Atualizar lista de sessões",texto:"↻",onclick:function(){carregarTerminais(null);}})
+      ])
+    ]),
+    criarStageTerminal("global",null)
+  ]);
+  raiz.append(wrap);
 }
 
 /* ---------------------------------------------------------------- chat 2D estilo Buzz Agents */
@@ -2912,7 +3380,8 @@ function telaProjeto(){
   }
   registrarPresencaLocal(p);
   var modoLlm=Boolean(p.modo_llm_direto);
-  var llmsDisponiveis=E.agentes.slice();
+  var llmsDiretas=E.agentes.filter(ehLlmDireta);
+  var llmsDisponiveis=llmsDiretas.length?llmsDiretas:E.agentes.slice();
   var projAgIds=modoLlm
     ? llmsDisponiveis.map(function(a){return a.id;})
     : p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
@@ -2930,7 +3399,6 @@ function telaProjeto(){
   var ts=E.tarefas.filter(function(t){return t.projeto===p.id;});
   var execCount=ts.filter(function(t){return t.status==="executando";}).length;
   var temPensador=!modoLlm&&projAgIds.some(function(id){var a=agente(id);return a&&a.funcao==="pensador";});
-  garantirTerminais(p);
 
   function alternarModoProjeto(paraLlm){
     if(Boolean(p.modo_llm_direto)===paraLlm)return;
@@ -2981,53 +3449,79 @@ function telaProjeto(){
         h("small",{texto:modoLlm?(llmAlvo?("Ativa: "+llmAlvo.nome):"Codex, Claude, Gemini no mesmo chat"):(temPensador?"Só o Pensador fala e delega":"chat geral do projeto")})
       ])
     ]),
-    h("button",{type:"button",class:"chan","aria-selected":String(aba==="terminal"),onclick:function(){aba="terminal";desenhar();}},[
+    h("button",{type:"button",class:"chan chan-term-btn","aria-selected":String(aba==="terminal"),onclick:function(){aba="terminal";desenhar();}},[
       h("span",{class:"av av-outro sm",texto:">_"}),
       h("div",{class:"chan-meta"},[
         h("strong",{texto:"Multi-Terminal"}),
-        h("small",{texto:TERMS.tabs.some(function(t){return t.ocupado;})?"executando…":(TERMS.tabs.length+" aba(s) ativa(s)")})
+        h("small",{texto:TERMS.sessions.filter(function(s){return s.vivo;}).length+" ativo(s) · "+TERMS.sessions.length+" aba(s)"})
       ])
     ])
   );
   if(!projAgIds.length){
     listaCanais.append(h("div",{class:"card est-p-12px est-text-align-center"},[
-      h("p",{class:"muted est-mb-8px",texto:modoLlm?"Nenhuma LLM CLI cadastrada ainda.":"Nenhum modelo de projeto designado."}),
+      h("p",{class:"muted est-mb-8px",texto:modoLlm?"Nenhuma LLM CLI cadastrada ainda.":"Nenhuma LLM ou Agente de projeto designado."}),
       modoLlm
         ? h("a",{class:"primary-button est-w-100pct",href:"modelos",texto:"+ Cadastrar LLMs"})
-        : h("button",{type:"button",class:"primary-button est-w-100pct",texto:"+ Designar modelos",onclick:function(){abrirModalProjeto(p);}})
+        : h("button",{type:"button",class:"primary-button est-w-100pct",texto:"+ Designar LLMs & Agentes",onclick:function(){abrirModalProjeto(p);}})
     ]));
-  }else{
-    listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:modoLlm?"LLMs CLI (clique para usar no chat)":"Equipe (arraste um agente para uma tarefa)"}));
+  }else if(modoLlm){
+    listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:"⚡ LLMs CLI (clique para usar no chat)"}));
     projAgIds.forEach(function(id){
       var a=agente(id);if(!a)return;
-      var st=statusModeloNoProjeto(p,id),pp=papelDe(a);
-      var selecionadaNoChat=modoLlm&&aba==="chat"&&canal==="geral"&&llmAlvoId===id;
+      var st=statusModeloNoProjeto(p,id);
+      var selecionadaNoChat=aba==="chat"&&canal==="geral"&&llmAlvoId===id;
       var btn=h("button",{
         type:"button",
         class:"chan"+(st.hibernando?" sleeping":""),
-        draggable:modoLlm?"false":"true",
-        "aria-selected":String(modoLlm?selecionadaNoChat:(aba==="chat"&&canal===id)),
-        title:modoLlm
-          ?("Usar "+a.nome+" ("+(a.modelo||a.fornecedor)+") diretamente no chat unificado")
-          :((pp?nomeCurto(pp)+": "+pp.legenda+"\n":"")+"Arraste para uma tarefa ou clique para inspecionar"),
+        draggable:"false",
+        "aria-selected":String(selecionadaNoChat),
+        title:"Usar "+a.nome+" ("+(a.modelo||a.fornecedor)+") diretamente no chat unificado",
         onclick:function(){
-          if(modoLlm){
-            window.__estacaoLlmAlvo[p.id]=(llmAlvoId===id?"":id);
-            canal="geral";aba="chat";rolarFim=true;desenhar();
-          }else{
-            canal=id;aba="chat";rolarFim=true;desenhar();
-          }
+          window.__estacaoLlmAlvo[p.id]=(llmAlvoId===id?"":id);
+          canal="geral";aba="chat";rolarFim=true;desenhar();
         }
       },[
         h("span",{class:"dot "+st.cls,title:st.texto}),
         h("div",{class:"chan-meta"},[
           h("strong",{texto:(st.hibernando?"💤 ":"")+a.nome}),
-          h("small",{texto:modoLlm?((a.modelo||a.fornecedor||"CLI")+" · "+st.rot):((rotuloPapel(a)?rotuloPapel(a)+" · ":"")+st.rot)})
+          h("small",{texto:(a.modelo||a.fornecedor||"CLI")+" · "+st.rot})
         ])
       ]);
-      if(!modoLlm)btn.addEventListener("dragstart",function(){arrastando={agente:id};});
       listaCanais.append(btn);
     });
+  }else{
+    var projLlms=projAgIds.filter(function(id){return ehLlmDireta(agente(id));});
+    var projEquipe=projAgIds.filter(function(id){return !ehLlmDireta(agente(id));});
+    function renderCanalItem(id,ehLlm){
+      var a=agente(id);if(!a)return;
+      var st=statusModeloNoProjeto(p,id),pp=papelDe(a);
+      var btn=h("button",{
+        type:"button",
+        class:"chan"+(st.hibernando?" sleeping":""),
+        draggable:"true",
+        "aria-selected":String(aba==="chat"&&canal===id),
+        title:(ehLlm?"LLM direta: ":((pp?nomeCurto(pp)+": "+pp.legenda+"\n":"")))+"Arraste para uma tarefa ou clique para inspecionar",
+        onclick:function(){
+          canal=id;aba="chat";rolarFim=true;desenhar();
+        }
+      },[
+        h("span",{class:"dot "+st.cls,title:st.texto}),
+        h("div",{class:"chan-meta"},[
+          h("strong",{texto:(st.hibernando?"💤 ":"")+a.nome}),
+          h("small",{texto:ehLlm?((a.modelo||a.fornecedor||"LLM")+" · "+st.rot):((rotuloFornecedor(a.fornecedor)?rotuloFornecedor(a.fornecedor)+" · ":"")+(rotuloPapel(a)?rotuloPapel(a)+" · ":"")+st.rot)})
+        ])
+      ]);
+      btn.addEventListener("dragstart",function(){arrastando={agente:id};});
+      listaCanais.append(btn);
+    }
+    if(projLlms.length){
+      listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:"⚡ LLMs (topo da cadeia)"}));
+      projLlms.forEach(function(id){renderCanalItem(id,true);});
+    }
+    if(projEquipe.length){
+      listaCanais.append(h("div",{class:"muted est-text-11px est-p-6px-4px-0",texto:"🤖 Agentes (equipe · arraste para tarefas)"}));
+      projEquipe.forEach(function(id){renderCanalItem(id,false);});
+    }
   }
   colEsq.append(listaCanais);
   colEsq.append(h("div",{class:"pane-foot"},[
@@ -3046,8 +3540,11 @@ function telaProjeto(){
   var colCentro=h("section",{class:"pane pane-cli","aria-label":aba==="terminal"?"Multi-Terminal":"Chat do Projeto"});
   if(aba==="terminal"){
     colCentro.append(h("div",{class:"pane-head"},[
-      h("h2",{texto:"multi-terminal"}),
-      h("span",{class:"muted",texto:(navigator.userAgent.indexOf("Windows")>=0?"PowerShell":"bash/sh")+" · "+TERMS.tabs.length+" aba(s)"})
+      h("h2",{texto:"multi-terminal · pty real"}),
+      h("div",{class:"row est-gap-8px"},[
+        h("span",{class:"muted",texto:(navigator.userAgent.indexOf("Windows")>=0?"PowerShell":"bash/sh")+" · "+TERMS.sessions.length+" aba(s)"}),
+        h("a",{class:"quiet-button est-p-2px-8px est-text-11px",href:"terminal",texto:"Tela cheia ↗"})
+      ])
     ]));
     painelTerminal(p).forEach(function(el){colCentro.append(el);});
   }else{
@@ -3220,9 +3717,7 @@ function telaProjeto(){
     var tTit=h("input",{id:"nova-tarefa-titulo",required:true,placeholder:"Título da tarefa",value:rascunhoTarefa.tit});
     var tDesc=h("textarea",{id:"nova-tarefa-desc",class:"est-min-h-58px",placeholder:"Detalhes, arquivos, critérios de pronto…"});
     tDesc.value=rascunhoTarefa.desc;
-    var tAg=h("select",{id:"nova-tarefa-agente"},[h("option",{value:"",texto:"— sem modelo (fila) —"})].concat(
-      projAgIds.map(function(id){return h("option",{value:id,selected:rascunhoTarefa.ag===id,texto:nomeAutor(id)});})
-    ));
+    var tAg=h("select",{id:"nova-tarefa-agente"},opcoesSelecaoLlmEAgentes(projAgIds,rascunhoTarefa.ag,"— sem modelo (fila) —"));
     tTit.addEventListener("input",function(){rascunhoTarefa.tit=tTit.value;});
     tDesc.addEventListener("input",function(){rascunhoTarefa.desc=tDesc.value;});
     tAg.addEventListener("change",function(){rascunhoTarefa.ag=tAg.value;});
@@ -3297,7 +3792,7 @@ function telaProjeto(){
     hibernandoCount?h("span",{texto:"💤 "+hibernandoCount+" hibernando"}):null,
     h("span",{texto:ts.filter(function(t){return t.status!=="concluida";}).length+" tarefa(s) abertas"}),
     h("span",{class:"spacer"}),
-    h("span",{texto:aba==="terminal"?("multi-terminal ("+TERMS.tabs.length+")"):(canal==="geral"?"#pensador":"@"+nomeAutor(canal))})
+    h("span",{class:"status-cli-term",texto:aba==="terminal"?("multi-terminal ("+TERMS.sessions.length+")"):(canal==="geral"?"#pensador":"@"+nomeAutor(canal))})
   ]));
 }
 
@@ -3393,7 +3888,7 @@ function telaConsumo(){
   }
 
   var provs=CONSUMO.provedores||[];
-  raiz.append(h("h2",{texto:"Provedores de IA ("+provs.length+")"}));
+  raiz.append(h("h2",{texto:"⚡ Nível 1 · LLMs & Provedores de IA ("+provs.length+")"}));
   if(!provs.length){
     raiz.append(h("div",{class:"card"},[
       h("p",{class:"muted"},["Nenhum provedor detectado ou com uso registrado ainda. ",h("a",{href:"modelos",texto:"Ver ferramentas neste computador"})])
@@ -3421,7 +3916,7 @@ function telaConsumo(){
 
   var lista=agruparConsumoPorModelo(CONSUMO.agentes||[]);
   if(lista.length){
-    raiz.append(h("h2",{texto:"Modelos cadastrados ("+lista.length+")"}));
+    raiz.append(h("h2",{texto:"⚡ Modelos LLM em uso ("+lista.length+")"}));
     var g=h("div",{class:"grid"});
     lista.forEach(function(m){
       var forn=rotuloFornecedor(m.fornecedor);
@@ -3439,6 +3934,30 @@ function telaConsumo(){
       ]));
     });
     raiz.append(g);
+  }
+
+  var agentesEspecializados=E?E.agentes.filter(ehAgenteEspecializado):[];
+  if(agentesEspecializados.length){
+    raiz.append(h("h2",{texto:"🤖 Nível 2 · Agentes especializados abaixo das LLMs ("+agentesEspecializados.length+")"}));
+    var ga=h("div",{class:"grid"});
+    agentesEspecializados.forEach(function(a){
+      var forn=rotuloFornecedor(a.fornecedor);
+      ga.append(h("div",{class:"card"},[
+        h("div",{class:"p-card-head"},[
+          avatar(a),
+          h("div",{class:"est-min-w-0 est-flex-1"},[
+            h("h3",{class:"est-text-16px est-m-0",texto:a.nome}),
+            h("p",{class:"muted",texto:"⚡ LLM base: "+forn+(a.modelo?" · "+a.modelo:"")})
+          ]),
+          h("span",{class:"pill ok",texto:a.execucoes+" exec."})
+        ]),
+        h("div",{class:"row est-mt-6px"},[
+          papelDe(a)?h("span",{class:"pill accent",texto:nomeCurto(papelDe(a))}):null,
+          h("span",{class:"pill",texto:Math.round((a.segundos||0)/60)+" min acumulados"})
+        ])
+      ]));
+    });
+    raiz.append(ga);
   }
 
   if(!CONSUMO.claude_statusline_ativo&&(provs.some(function(p){return p.fornecedor==="claude";})||(CONSUMO.agentes||[]).some(function(a){return a.fornecedor==="claude";}))){

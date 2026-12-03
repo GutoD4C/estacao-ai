@@ -26,11 +26,14 @@ pub(crate) use catalogo::api_catalogo;
 pub(crate) use consumo::api_consumo;
 pub(crate) use http::{
     api_acao, api_estado, pagina_agentes, pagina_chat, pagina_consumo, pagina_projeto,
-    pagina_projetos,
+    pagina_projetos, pagina_terminal,
 };
 pub(crate) use memoria::{
     api_contexto, api_estante, api_exportar_memorias, api_importar_memorias,
     api_inspecionar_memoria, api_resumo_memorias,
 };
-pub(crate) use terminal::api_terminal;
+pub(crate) use terminal::{
+    api_terminais_abrir, api_terminais_entrada, api_terminais_fechar, api_terminais_listar,
+    api_terminais_redimensionar, api_terminais_renomear, api_terminais_stream, api_terminal,
+};
 pub(crate) use youtube::api_youtube;

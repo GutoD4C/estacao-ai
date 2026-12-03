@@ -317,11 +317,22 @@ async fn graph_surfaces_external_machine_projects_sessions_and_observations_with
         "{global_html}"
     );
     assert!(global_html.contains("Claude Code"), "{global_html}");
+    assert!(
+        global_html.contains(r#"data-label="Claude Code""#)
+            && global_html.contains(r#"data-kind="LLM""#),
+        "{global_html}"
+    );
     assert!(global_html.contains("Usar token rotativo"), "{global_html}");
 
     let (status, proj_html) = get(web, "/w/default/portaria-externa/graph").await;
     assert_eq!(status, StatusCode::OK, "{proj_html}");
     assert!(proj_html.contains("Claude Code"), "{proj_html}");
+    assert!(
+        proj_html.contains(r#"data-label="Claude Code""#)
+            && proj_html.contains(r#"data-kind="LLM""#)
+            && proj_html.contains(r#"data-group="LLMs""#),
+        "{proj_html}"
+    );
     assert!(proj_html.contains("Usar token rotativo"), "{proj_html}");
     assert!(proj_html.contains("Integrar autenticacao"), "{proj_html}");
 }

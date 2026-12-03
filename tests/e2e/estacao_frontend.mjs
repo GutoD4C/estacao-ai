@@ -1336,4 +1336,19 @@ test("estacao-grafo organiza clusters por projeto, modo essencial e evita colis�
   assert.match(grafoSource, /✦ Essencial/);
   assert.match(grafoSource, /⊞ Clusters/);
   assert.match(grafoSource, /⫶ Hierarquia/);
+  assert.match(grafoSource, /HUB_KINDS\s*=\s*new Set\([^)]*"LLM"[^)]*\)/);
+  assert.match(grafoSource, /drawBridgeBands/);
+  assert.match(grafoSource, /title:\s*"LLMs"[\s\S]*title:\s*"Agentes"/);
+});
+
+test("estacao.js separa LLMs acima dos Agentes e integra multi-terminal PTY com xterm.js", async () => {
+  const estacaoSource = await readFile(new URL("estacao.js", STATIC_DIR), "utf8");
+  assert.match(estacaoSource, /function ehLlmDireta\(/);
+  assert.match(estacaoSource, /⚡ 1\. LLMs & CLIs \(topo da cadeia\)/);
+  assert.match(estacaoSource, /opcoesSelecaoLlmEAgentes/);
+  assert.match(estacaoSource, /estacao\/api\/terminais\/abrir/);
+  assert.match(estacaoSource, /window\.Terminal/);
+  assert.match(estacaoSource, /FitAddon/);
+  assert.match(estacaoSource, /function telaTerminal\(/);
+  assert.match(estacaoSource, /grid4/);
 });

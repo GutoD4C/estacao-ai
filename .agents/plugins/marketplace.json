@@ -10,7 +10,7 @@
         "source": "git-subdir",
         "url": "https://github.com/akitaonrails/ai-memory.git",
         "path": "plugins/codex",
-        "ref": "v1.8.9"
+        "ref": "v1.8.10"
       },
       "policy": {
         "installation": "AVAILABLE",

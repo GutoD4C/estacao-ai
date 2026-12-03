@@ -151,6 +151,7 @@ pub(crate) fn station(state: Arc<WebState>) -> Router {
             .route("/agentes", get(crate::estacao::pagina_agentes))
             .route("/modelos", get(crate::estacao::pagina_agentes))
             .route("/consumo", get(crate::estacao::pagina_consumo))
+            .route("/terminal", get(crate::estacao::pagina_terminal))
             .merge(
                 Router::new()
                     .route("/estacao/api/sessao", get(crate::estacao::nostr::sessao))
@@ -190,6 +191,34 @@ pub(crate) fn station(state: Arc<WebState>) -> Router {
                     )
                     .route("/estacao/api/acao", post(crate::estacao::api_acao))
                     .route("/estacao/api/terminal", post(crate::estacao::api_terminal))
+                    .route(
+                        "/estacao/api/terminais",
+                        get(crate::estacao::api_terminais_listar),
+                    )
+                    .route(
+                        "/estacao/api/terminais/abrir",
+                        post(crate::estacao::api_terminais_abrir),
+                    )
+                    .route(
+                        "/estacao/api/terminais/{id}/stream",
+                        get(crate::estacao::api_terminais_stream),
+                    )
+                    .route(
+                        "/estacao/api/terminais/entrada",
+                        post(crate::estacao::api_terminais_entrada),
+                    )
+                    .route(
+                        "/estacao/api/terminais/redimensionar",
+                        post(crate::estacao::api_terminais_redimensionar),
+                    )
+                    .route(
+                        "/estacao/api/terminais/renomear",
+                        post(crate::estacao::api_terminais_renomear),
+                    )
+                    .route(
+                        "/estacao/api/terminais/fechar",
+                        post(crate::estacao::api_terminais_fechar),
+                    )
                     .route_layer(axum::middleware::from_fn_with_state(
                         state.clone(),
                         crate::estacao::nostr::exigir_sessao,
@@ -245,6 +274,12 @@ pub(crate) fn build_public_auth(cfg: Arc<HtmlAuthRedirectConfig>) -> Router {
                 get(statics::estacao_impressao_css),
             )
             .route("/static/estacao.css", get(statics::estacao_css))
+            .route("/static/xterm.css", get(statics::xterm_css))
+            .route("/static/xterm.min.js", get(statics::xterm_js))
+            .route(
+                "/static/xterm-addon-fit.min.js",
+                get(statics::xterm_addon_fit_js),
+            )
             .route("/static/logo.png", get(statics::logo))
             .route("/static/manual/{name}", get(statics::imagem_manual))
             .route("/static/{font}", get(statics::font))
