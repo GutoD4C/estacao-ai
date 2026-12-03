@@ -381,8 +381,9 @@ fn cenario() -> (Estado, Projeto, Arc<MemoriaPrompt>) {
     };
     let p = Projeto {
         id: "p1".into(),
-        nome: "Site".into(),
-        agentes: vec!["a1".into(), "a2".into(), "a3".into(), "a4".into()],
+        nome: "Debate".into(),
+        agentes: vec!["a3".into(), "a4".into()],
+        eh_chat: true,
         ..Projeto::default()
     };
     e.projetos.push(p.clone());
@@ -1962,4 +1963,127 @@ mod slow_memoria {
             10_001
         );
     }
+}
+
+#[tokio::test]
+async fn llms_e_agentes_de_chat_permanecem_separados_no_envio() {
+    use ai_memory_store::Store;
+    use ai_memory_wiki::Wiki;
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let pasta_proj = tmp.path().join("repo-separacao");
+    std::fs::create_dir_all(&pasta_proj).unwrap();
+
+    let store = Store::open(tmp.path()).unwrap();
+    let wiki = Wiki::new(tmp.path(), store.writer.clone()).unwrap();
+    let state = Arc::new(crate::WebState::new(store.reader.clone(), wiki));
+    let est = Arc::new(Estacao::abrir(&tmp.path().join("estacao")));
+
+    let llm_codex = Agente {
+        id: "ag-llm".into(),
+        nome: "Codex".into(),
+        modelo: "gpt-5.4".into(),
+        grupo: "projetos".into(),
+        fornecedor: "codex".into(),
+        comando: "printf 'ok-llm'".into(),
+        ..Default::default()
+    };
+    let chat_filosofo = Agente {
+        id: "ag-chat".into(),
+        nome: "Filósofo".into(),
+        funcao: "filosofo".into(),
+        grupo: "chat".into(),
+        fornecedor: "claude".into(),
+        comando: "printf 'chat-nao-deve-rodar'".into(),
+        ..Default::default()
+    };
+    let chat_custom = Agente {
+        id: "ag-chat-custom".into(),
+        nome: "Amigo".into(),
+        grupo: "chat".into(),
+        fornecedor: "claude".into(),
+        comando: "printf 'chat-custom-nao-eh-llm'".into(),
+        ..Default::default()
+    };
+
+    assert!(super::estado::eh_llm_direta(&llm_codex));
+    assert!(!super::estado::eh_llm_direta(&chat_filosofo));
+    assert!(!super::estado::eh_llm_direta(&chat_custom));
+
+    est.mudar(|e| {
+        e.agentes = vec![
+            llm_codex.clone(),
+            chat_filosofo.clone(),
+            chat_custom.clone(),
+        ];
+        e.projetos.push(Projeto {
+            id: "pr-llm".into(),
+            nome: "Projeto Direto".into(),
+            pasta: pasta_proj.display().to_string(),
+            modo_llm_direto: true,
+            ..Default::default()
+        });
+        e.projetos.push(Projeto {
+            id: "ch-1".into(),
+            nome: "Conversa".into(),
+            eh_chat: true,
+            agentes: vec!["ag-chat".into()],
+            ..Default::default()
+        });
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Mensagem no projeto em modo LLMs CLI direto nunca pode acionar agente de Chat.
+    super::execucao::enviar(
+        &state,
+        est.clone(),
+        "pr-llm".into(),
+        "geral".into(),
+        "Analise o projeto".into(),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    {
+        let e = est.estado.lock().await;
+        let autores: Vec<&str> = e
+            .mensagens
+            .iter()
+            .filter(|m| m.projeto == "pr-llm")
+            .map(|m| m.autor.as_str())
+            .collect();
+        assert!(autores.contains(&"ag-llm"), "{autores:?}");
+        assert!(!autores.contains(&"ag-chat"), "{autores:?}");
+        assert!(!autores.contains(&"ag-chat-custom"), "{autores:?}");
+    }
+
+    // Tentativa de enviar diretamente para um agente de Chat dentro de um projeto deve ser recusada.
+    let err_chat_no_proj = super::execucao::enviar(
+        &state,
+        est.clone(),
+        "pr-llm".into(),
+        "ag-chat".into(),
+        "oi".into(),
+        Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(err_chat_no_proj.contains("Chat"), "{err_chat_no_proj}");
+
+    // Tentativa de enviar diretamente para uma LLM dentro de uma sala de Chat deve ser recusada.
+    let err_llm_no_chat = super::execucao::enviar(
+        &state,
+        est,
+        "ch-1".into(),
+        "ag-llm".into(),
+        "oi".into(),
+        Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(err_llm_no_chat.contains("Chat"), "{err_llm_no_chat}");
 }

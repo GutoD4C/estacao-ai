@@ -84,9 +84,9 @@ pub(crate) async fn pagina_consumo(
 }
 
 pub(crate) async fn pagina_terminal(
-    axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
+    axum::Extension(_i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
 ) -> Response {
-    pagina(i18n, "terminal", "Terminal", String::new())
+    axum::response::Redirect::temporary("projetos").into_response()
 }
 
 // ---------------------------------------------------------------- leitura

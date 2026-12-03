@@ -151,7 +151,6 @@
       <a href="chat" data-nav="chat" {% block nav_chat_current %}{% endblock %}><span aria-hidden="true">◫</span>Chats</a>
       <a href="projetos" data-nav="projetos" {% block nav_projetos_current %}{% endblock %}><span aria-hidden="true">▦</span>Projetos</a>
       <a href="modelos" data-nav="modelos" {% block nav_agentes_current %}{% endblock %}><span aria-hidden="true">◎</span>LLMs &amp; Agentes</a>
-      <a href="terminal" data-nav="terminal" {% block nav_terminal_current %}{% endblock %}><span aria-hidden="true">&gt;_</span>Terminal</a>
       <a href="consumo" data-nav="consumo" {% block nav_consumo_current %}{% endblock %}><span aria-hidden="true">◔</span>Consumo e uso</a>
       <p class="nav-label">Memória</p>
       <a href="." data-nav="projects"><span aria-hidden="true">◈</span>Memória dos projetos</a>
@@ -201,10 +200,9 @@
     var p=location.pathname;
     var isChat=/\/chat\/?$/.test(p);
     var isProjetoSingle=/\/projetos\/[^/]+\/?$/.test(p);
-    var isTerminal=/\/terminal\/?$/.test(p);
     var isProjetosList=/\/projetos\/?$/.test(p);
     var isEstacaoList=/\/(modelos|consumo)\/?$/.test(p);
-    if(isChat||isProjetoSingle||isTerminal){
+    if(isChat||isProjetoSingle){
       document.body.classList.add("estacao-full");
     }else if(isProjetosList||isEstacaoList){
       document.body.classList.add("estacao-full-scroll");

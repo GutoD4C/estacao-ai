@@ -198,9 +198,7 @@ fn should_skip_noise_scope(
 }
 
 fn is_direct_llm(ag: &crate::estacao::estado::Agente) -> bool {
-    let funcao = ag.funcao.trim();
-    let papel = ag.papel.trim();
-    funcao.is_empty() && (papel.is_empty() || papel.eq_ignore_ascii_case("Assistente Geral"))
+    crate::estacao::estado::eh_llm_direta(ag)
 }
 
 fn canonical_llm_provider(fornecedor: &str, label: &str) -> String {
@@ -302,6 +300,7 @@ async fn build_estacao_graph(
         }
         // 2. Agentes com papel / especialidade definidos
         for ag in e.agentes.iter().filter(|ag| !is_direct_llm(ag)).take(18) {
+            let eh_chat = crate::estacao::estado::grupo_do_agente(ag) == "chat";
             let role_desc = if !ag.papel.trim().is_empty() {
                 ag.papel.trim()
             } else {
@@ -318,15 +317,19 @@ async fn build_estacao_graph(
                 format!("ag:{}", ag.id),
                 RawNode {
                     label: ag.nome.clone(),
-                    tooltip: format!("Agente ({role_desc}): {} ({model_info})", ag.nome),
+                    tooltip: format!(
+                        "{} ({role_desc}): {} ({model_info})",
+                        if eh_chat { "Agente de Chat" } else { "Agente" },
+                        ag.nome
+                    ),
                     href: "modelos".into(),
-                    color: "#10b981",
+                    color: if eh_chat { "#f59e0b" } else { "#10b981" },
                     kind: "Agente",
                     group: String::new(),
                 },
             );
             ag_id_to_idx.insert(ag.id.clone(), idx);
-            if !ag.fornecedor.trim().is_empty() {
+            if !eh_chat && !ag.fornecedor.trim().is_empty() {
                 pending_agent_llm_links
                     .push((idx, canonical_llm_provider(&ag.fornecedor, &ag.nome)));
             }
@@ -359,7 +362,7 @@ async fn build_estacao_graph(
                     raw_edges.push((p_idx, ag_idx));
                 }
             }
-            if p.modo_llm_direto && p.agentes.is_empty() {
+            if !is_chat && p.modo_llm_direto && p.agentes.is_empty() {
                 for &llm_idx in llm_by_provider.values() {
                     raw_edges.push((p_idx, llm_idx));
                 }

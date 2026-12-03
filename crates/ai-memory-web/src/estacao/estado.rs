@@ -223,7 +223,7 @@ pub(super) fn papel(id: &str) -> Option<&'static Papel> {
     PAPEIS.iter().find(|p| p.id == id)
 }
 
-pub(super) fn grupo_do_agente(a: &Agente) -> &'static str {
+pub(crate) fn grupo_do_agente(a: &Agente) -> &'static str {
     if let Some(pp) = papel(&a.funcao) {
         pp.grupo
     } else if a.grupo == "chat" {
@@ -233,10 +233,20 @@ pub(super) fn grupo_do_agente(a: &Agente) -> &'static str {
     }
 }
 
+/// LLM CLI direta (usada diretamente no topo da cadeia e em Projetos, nunca no ambiente de Chat).
+pub(crate) fn eh_llm_direta(a: &Agente) -> bool {
+    if grupo_do_agente(a) == "chat" {
+        return false;
+    }
+    let funcao = a.funcao.trim();
+    let papel = a.papel.trim();
+    funcao.is_empty() && (papel.is_empty() || papel.eq_ignore_ascii_case("Assistente Geral"))
+}
+
 pub(super) fn agente_pertence_a_projeto(a: &Agente, p: &Projeto) -> bool {
     let eh_chat = eh_conversa(p);
     if eh_chat {
-        grupo_do_agente(a) == "chat"
+        grupo_do_agente(a) == "chat" && !eh_llm_direta(a)
     } else {
         grupo_do_agente(a) == "projetos"
     }

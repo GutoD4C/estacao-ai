@@ -6,16 +6,18 @@
 
 A Estação I.A reúne suas ferramentas de inteligência artificial em um **painel web local que abre em uma guia normal do seu navegador** (Google Chrome, Edge, Firefox) rodando diretamente com as CLIs instaladas no seu computador (como **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **OpenCode**, **Pi**, **Ollama** e agentes customizados).
 
-**Release mais recente · 1.8.12**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/estacao-ai_1.8.12_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.12)
+**Release mais recente · 1.8.13**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.13)
 
 ![Agentes reunidos no Chalé 3D da Estação I.A](docs/images/modelo-001/chale.png)
 
 ## Instalação e abertura
 
+Na versão 1.8.13, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
+
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
-| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/estacao-ai_1.8.12_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.12_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
-| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
+| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.13_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
+| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
 
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 

@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::estado::{
     Agente, AvaliacaoAgente, Estacao, Estado, Mensagem, Projeto, Tarefa, UsoExecucao,
-    agente_online_no_projeto, agora, eh_conversa,
+    agente_online_no_projeto, agente_pertence_a_projeto, agora, eh_conversa, eh_llm_direta,
 };
 use super::memoria::{
     MAX_HISTORICO, MemoriaPrompt, memoria_do_projeto, montar_prompt, resumir_corpo,
@@ -105,8 +105,26 @@ fn equipe_do_projeto(e: &Estado, p: &Projeto) -> Vec<Agente> {
     p.agentes
         .iter()
         .filter_map(|id| e.agente(id).cloned())
-        .filter(|a| agente_online_no_projeto(e, p, a))
+        .filter(|a| agente_pertence_a_projeto(a, p) && agente_online_no_projeto(e, p, a))
         .collect()
+}
+
+/// Pool de LLMs diretas elegíveis em modo `modo_llm_direto` (nunca inclui agentes de Chat).
+fn llms_diretas_do_projeto(e: &Estado, p: &Projeto) -> Vec<Agente> {
+    if eh_conversa(p) {
+        return Vec::new();
+    }
+    let llms: Vec<Agente> = e
+        .agentes
+        .iter()
+        .filter(|a| eh_llm_direta(a) && agente_online_no_projeto(e, p, a))
+        .cloned()
+        .collect();
+    if !llms.is_empty() {
+        llms
+    } else {
+        equipe_do_projeto(e, p)
+    }
 }
 
 /// Cria a mensagem "pensando" do agente e devolve a execução correspondente.
@@ -947,8 +965,8 @@ pub(super) async fn enviar(
         let participantes = {
             let e = est.estado.lock().await;
             let p = e.projeto(&projeto).ok_or("Projeto inexistente.")?;
-            let equipe = if p.modo_llm_direto && p.agentes.is_empty() {
-                e.agentes.clone()
+            let equipe = if p.modo_llm_direto && !eh_conversa(p) {
+                llms_diretas_do_projeto(&e, p)
             } else {
                 equipe_do_projeto(&e, p)
             };
@@ -963,28 +981,35 @@ pub(super) async fn enviar(
         .mudar(|e| {
             let p = e.projeto(&projeto).cloned().ok_or("Projeto inexistente.")?;
             let mut destinos = if canal == "geral" {
-                if p.modo_llm_direto {
+                if p.modo_llm_direto && !eh_conversa(&p) {
                     if !destinos_explicitos.is_empty() {
                         destinos_explicitos
                             .iter()
                             .filter_map(|id| e.agente(id).cloned())
+                            .filter(|a| agente_pertence_a_projeto(a, &p))
                             .collect()
                     } else {
-                        let pool = if !e.agentes.is_empty() {
-                            e.agentes.clone()
-                        } else {
-                            equipe_do_projeto(e, &p)
-                        };
+                        let pool = llms_diretas_do_projeto(e, &p);
                         destinos_chat_geral(&p, &pool, &texto)
                     }
                 } else {
                     destinos_chat_geral(&p, &equipe_do_projeto(e, &p), &texto)
                 }
             } else {
+                let Some(ag) = e.agente(&canal).cloned() else {
+                    return Err("Modelo inexistente.".into());
+                };
+                if !agente_pertence_a_projeto(&ag, &p) {
+                    return Err(if eh_conversa(&p) {
+                        "LLMs e agentes de projetos não conversam em salas de Chat.".into()
+                    } else {
+                        "Agentes de Chat não participam de projetos.".into()
+                    });
+                }
                 if !p.modo_llm_direto && !p.agentes.contains(&canal) {
                     return Err("Esse agente não faz parte do projeto.".into());
                 }
-                e.agente(&canal).cloned().into_iter().collect()
+                vec![ag]
             };
             let id = e.novo_id("m");
             e.mensagens.push(Mensagem {

@@ -8,6 +8,18 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.13] — 2026-12-03
+
+### Fixed
+
+- Corrigido o erro 403 ao listar terminais e conectar o stream PTY: ambas as requisições passaram a enviar o cabeçalho da interface exigido pelo servidor, preservando as verificações de origem e administrador. (#24)
+- Separados os destinos de execução de projetos e Chat, impedindo o envio entre os dois grupos. (#24)
+
+### Changed
+
+- Concentrado o multi-terminal na aba de cada projeto; a rota global `/terminal` passou a redirecionar para Projetos. (#24)
+- Separados os cadastros e seletores de LLMs CLI diretas e agentes de Chat, com ajustes na apresentação dos avatares e do grafo. (#24)
+
 ## [1.8.12] — 2026-12-03
 
 ### Fixed

@@ -1341,14 +1341,58 @@ test("estacao-grafo organiza clusters por projeto, modo essencial e evita colis�
   assert.match(grafoSource, /title:\s*"LLMs"[\s\S]*title:\s*"Agentes"/);
 });
 
-test("estacao.js separa LLMs acima dos Agentes e integra multi-terminal PTY com xterm.js", async () => {
+test("requisições de listagem e stream do terminal enviam o cabeçalho exigido pelo servidor", async () => {
+  const source = await readFile(new URL("estacao.js", STATIC_DIR), "utf8");
+  const calls = [];
+  const session = { id: "pty-1" };
+  const state = {
+    views: new Map(), sessions: [], autoAbertaPara: new Set(), ativoId: "pty-1",
+  };
+  const request = async (url, options) => {
+    calls.push({ url, options });
+    assert.equal(options.headers["X-Estacao-UI"], "1");
+    assert.equal(options.credentials, "same-origin");
+    return {
+      ok: true,
+      json: async () => [session],
+      body: { getReader: () => ({ read: async () => ({ done: true }) }) },
+    };
+  };
+  const functions = [
+    source.slice(source.indexOf("function carregarTerminais("), source.indexOf("function abrirNovoTerminal(")),
+    source.slice(source.indexOf("function conectarStreamTerminal("), source.indexOf("function criarOuObterViewTerminal(")),
+  ].join("\n");
+  const api = new Function(
+    "requisicao", "TERMS", "sessoesTerminalDoProjeto", "atualizarStageTerminalSeVisivel",
+    functions + "\nreturn { carregarTerminais, conectarStreamTerminal };",
+  )(request, state, () => state.sessions, () => {});
+  await api.carregarTerminais(null);
+  api.conectarStreamTerminal(session, {});
+  assert.deepEqual(calls.map(c => c.url), [
+    "estacao/api/terminais", "estacao/api/terminais/pty-1/stream",
+  ]);
+});
+
+test("estacao.js separa LLMs dos Agentes de Chat, envia X-Estacao-UI nos terminais e remove terminal global", async () => {
   const estacaoSource = await readFile(new URL("estacao.js", STATIC_DIR), "utf8");
+  const cssSource = await readFile(new URL("estacao.css", STATIC_DIR), "utf8");
+  const baseHtml = await readFile(new URL("../templates/base.html", STATIC_DIR), "utf8");
+
   assert.match(estacaoSource, /function ehLlmDireta\(/);
+  assert.match(estacaoSource, /grupoDoAgente\(a\)==="chat"/);
+  assert.doesNotMatch(estacaoSource, /llmsDisponiveis=llmsDiretas\.length\?llmsDiretas:E\.agentes\.slice\(\)/);
   assert.match(estacaoSource, /⚡ 1\. LLMs & CLIs \(topo da cadeia\)/);
   assert.match(estacaoSource, /opcoesSelecaoLlmEAgentes/);
   assert.match(estacaoSource, /estacao\/api\/terminais\/abrir/);
+  assert.match(estacaoSource, /"estacao\/api\/terminais",\{[^}]*"X-Estacao-UI":"1"/);
+  assert.match(estacaoSource, /"\/stream",\{[^}]*"X-Estacao-UI":"1"/);
   assert.match(estacaoSource, /window\.Terminal/);
   assert.match(estacaoSource, /FitAddon/);
-  assert.match(estacaoSource, /function telaTerminal\(/);
+  assert.doesNotMatch(estacaoSource, /function telaTerminal\(/);
   assert.match(estacaoSource, /grid4/);
+
+  assert.doesNotMatch(baseHtml, /data-nav="terminal"/);
+  assert.match(cssSource, /\.est \.av\.av-claude/);
+  assert.match(cssSource, /\.est \.l-quem\s*\{[^}]*box-shadow:none !important/);
+  assert.match(cssSource, /\.est \.dc-msg-name\s*\{[^}]*box-shadow:none !important/);
 });

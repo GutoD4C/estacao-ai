@@ -6700,3 +6700,75 @@ async fn estacao_terminal_recusa_acesso_sem_admin_e_origem_estrangeira() {
     };
     assert!(marker_text.contains("permitido"), "{marker_text}");
 }
+
+#[tokio::test]
+async fn estacao_terminais_pty_listagem_e_stream_exigem_cabecalho_ui() {
+    let _trava = super::estacao_acoes::TRAVA.lock().await;
+    let (tmp, store, wiki) = setup().await;
+    let app = router(store.reader.clone(), wiki);
+    let app = super::estacao_acoes::com_login_nostr(app, tmp.path()).await;
+
+    // Sem X-Estacao-UI deve recusar com 403.
+    let sem_ui = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/estacao/api/terminais")
+                .header(header::HOST, "localhost")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sem_ui.status(), StatusCode::FORBIDDEN);
+
+    // Com X-Estacao-UI: 1 deve listar (200 OK).
+    let list_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/estacao/api/terminais")
+                .header(header::HOST, "localhost")
+                .header("x-estacao-ui", "1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_ok.status(), StatusCode::OK);
+
+    // O stream aplica o mesmo controle antes de procurar o terminal.
+    for (ui, expected) in [
+        (false, StatusCode::FORBIDDEN),
+        (true, StatusCode::BAD_REQUEST),
+    ] {
+        let mut request = Request::builder()
+            .uri("/estacao/api/terminais/inexistente/stream")
+            .header(header::HOST, "localhost");
+        if ui {
+            request = request.header("x-estacao-ui", "1");
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+
+    // /terminal global redireciona para projetos.
+    let redir = app
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/terminal")
+                .header(header::HOST, "localhost")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(redir.status().is_redirection(), "{}", redir.status());
+}

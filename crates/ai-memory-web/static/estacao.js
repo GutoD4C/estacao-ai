@@ -29,7 +29,7 @@ var TERMS={
   stageKey:""
 };
 function ehLlmDireta(a){
-  if(!a)return false;
+  if(!a||grupoDoAgente(a)==="chat")return false;
   var f=String(a.funcao||"").trim(), p=String(a.papel||"").trim().toLowerCase();
   return !f && (!p || p==="assistente geral");
 }
@@ -250,7 +250,7 @@ function registrarPresencaLocal(p,npubsLista){
 function rotaEstacao(url){
   var base=new URL(document.baseURI),destino=new URL(url,base);
   if(destino.origin!==base.origin || !destino.pathname.startsWith(base.pathname))return null;
-  return /^(chat|projetos|modelos|agentes|consumo|terminal)(?:\/([^/]+))?$/.exec(destino.pathname.slice(base.pathname.length));
+  return /^(chat|projetos|modelos|agentes|consumo)(?:\/([^/]+))?$/.exec(destino.pathname.slice(base.pathname.length));
 }
 function abrirRota(url,historico){
   var rota=rotaEstacao(url);
@@ -261,9 +261,9 @@ function abrirRota(url,historico){
   PROJ=rota[2]?decodeURIComponent(rota[2]):"";
   raiz.dataset.pagina=PAG;raiz.dataset.projeto=PROJ;
   modal=confirmDialog=CONTEXTO=CONSUMO=null;chatMenuAtivo=true;ultimaCarga="";
-  document.title=({projeto:"Projeto",projetos:"Projetos",agentes:"LLMs & Agentes",consumo:"Consumo e uso",terminal:"Multi-Terminal",chat:"Chat"})[PAG]+" · Estação-ai";
-  document.body.classList.toggle("estacao-full",PAG==="projeto"||PAG==="chat"||PAG==="terminal");
-  document.body.classList.toggle("estacao-full-scroll",PAG!=="projeto"&&PAG!=="chat"&&PAG!=="terminal");
+  document.title=({projeto:"Projeto",projetos:"Projetos",agentes:"LLMs & Agentes",consumo:"Consumo e uso",chat:"Chat"})[PAG]+" · Estação-ai";
+  document.body.classList.toggle("estacao-full",PAG==="projeto"||PAG==="chat");
+  document.body.classList.toggle("estacao-full-scroll",PAG!=="projeto"&&PAG!=="chat");
   if(window.EstacaoNav){
     var savedCollapsed=false;
     try{ savedCollapsed=localStorage.getItem("estacao-sidebar-collapsed")==="1"; }catch(_){}
@@ -938,8 +938,8 @@ function desenhar(){
   document.body.classList.toggle("chalet-3d-active",inChalet3D);
   var fsKey=inChalet3D?("juri:"+chatProj+":fs"):"";
   var existingFs=fsKey?raiz.querySelector(".juri-fs-stage[data-fs-key='"+fsKey+"']"):null;
-  var inTermStage=PAG==="terminal"||(PAG==="projeto"&&aba==="terminal");
-  var termKey=PAG==="terminal"?"global":(PAG==="projeto"&&aba==="terminal"?("proj:"+PROJ):"");
+  var inTermStage=PAG==="projeto"&&aba==="terminal";
+  var termKey=inTermStage?("proj:"+PROJ):"";
   var existingTerm=termKey?raiz.querySelector(".herdr-term-stage[data-term-key='"+termKey+"']"):null;
   if(existingFs){
     raiz.querySelectorAll(".modal-back,.confirm-back").forEach(function(n){n.remove();});
@@ -954,7 +954,6 @@ function desenhar(){
     else if(PAG==="agentes")telaModelos();
     else if(PAG==="projetos")telaProjetos();
     else if(PAG==="projeto")telaProjeto();
-    else if(PAG==="terminal")telaTerminal();
     else if(PAG==="consumo")telaConsumo();
   }
 
@@ -1022,8 +1021,11 @@ function desenhar(){
 /* ================================================================ MODELOS DE IA */
 var GRUPOS_PAPEL=[{id:"projetos",rot:"Projetos"},{id:"chat",rot:"Chat"}];
 /* Seletor de papel pré-definido, separado em Projetos e Chat, com a legenda do escolhido. */
-function seletorPapel(valor,aoMudar){
-  var sel=h("select",{},[h("option",{value:"",texto:"— sem papel pré-definido —"})].concat(GRUPOS_PAPEL.map(function(g){
+function seletorPapel(valor,aoMudar,grupoFiltro){
+  var gruposVisiveis=grupoFiltro
+    ?GRUPOS_PAPEL.filter(function(g){return g.id===grupoFiltro;})
+    :GRUPOS_PAPEL;
+  var sel=h("select",{},[h("option",{value:"",texto:"— sem papel pré-definido —"})].concat(gruposVisiveis.map(function(g){
     return h("optgroup",{label:g.rot},(E.papeis||[]).filter(function(pp){return pp.grupo===g.id;}).map(function(pp){
       return h("option",{value:pp.id,selected:pp.id===valor,texto:pp.nome});
     }));
@@ -1031,7 +1033,7 @@ function seletorPapel(valor,aoMudar){
   var leg=h("p",{class:"muted legenda-papel"});
   function atualizar(){
     var pp=(E.papeis||[]).find(function(x){return x.id===sel.value;});
-    leg.textContent=pp?pp.legenda:"Sem papel: o agente recebe só o contexto e responde ao que for pedido.";
+    leg.textContent=pp?pp.legenda:(grupoFiltro==="chat"?"Sem papel fixo: agente de Chat livre para conversas e debates.":"Sem papel: atua como LLM CLI direta ou assistente de projetos.");
     if(aoMudar)aoMudar(pp||null);
   }
   sel.addEventListener("change",atualizar);
@@ -1049,17 +1051,18 @@ function comandoComPermissao(base,forn,pp){
 
 function renderFormModelo(a,box){
   a=a||{id:"",nome:"",modelo:"",papel:"",funcao:"",grupo:"projetos",fornecedor:"claude",comando:MODELO_PRESETS[0].comando};
-  var nome=h("input",{required:true,value:a.nome,placeholder:"Ex.: Claude Arquiteto, Codex Revisão"});
+  var grupoInicial=a.funcao?grupoDoAgente(a):(a.grupo==="chat"?"chat":"projetos");
+  var nome=h("input",{required:true,value:a.nome,placeholder:grupoInicial==="chat"?"Ex.: Filósofo, Cético, Pessoa":"Ex.: Claude Opus, Codex, Arquiteto"});
   var modelo=h("input",{value:a.modelo,placeholder:"Ex.: claude-sonnet-4-5, gpt-5.4 (opcional = padrão da CLI)"});
   var papel=h("input",{value:a.papel||"",placeholder:"Ex.: Backend Rust, Frontend (opcional)"});
   var grupoSel=h("select",{},GRUPOS_PAPEL.map(function(g){
-    var gAtual=a.funcao?(grupoDoAgente(a)):(a.grupo||"projetos");
-    return h("option",{value:g.id,selected:g.id===gAtual,texto:g.rot});
+    return h("option",{value:g.id,selected:g.id===grupoInicial,texto:g.rot});
   }));
   var func=seletorPapel(a.funcao||"",function(pp){
     if(pp)grupoSel.value=pp.grupo==="chat"?"chat":"projetos";
-    grupoSel.disabled=Boolean(pp);
-  });
+    grupoSel.disabled=Boolean(pp)||Boolean(a.id);
+  },a.id?grupoInicial:null);
+  if(a.id)grupoSel.disabled=true;
   var forn=h("select",{},["claude","codex","antigravity-cli","gemini","opencode","pi","ollama","outro"].map(function(f){
     return h("option",{value:f,selected:f===a.fornecedor,texto:f});
   }));
@@ -1155,12 +1158,18 @@ function statusProvedor(p){
 /* Assistente: escolher a CLI, escolher o modelo da lista, pronto. */
 function abrirAssistente(prov,op){
   op=op||{};
+  var apenasLlm=Boolean(op.apenasLlm);
   var grupo=op.grupo?GRUPOS_PAPEL.find(function(g){return g.id===op.grupo;}):null;
-  var titulo=grupo?"Montar equipe de "+grupo.rot:(prov?"Adicionar modelo · "+prov.rotulo:"Adicionar modelo de IA");
+  var grupoAlvo=apenasLlm?"projetos":(grupo?grupo.id:(op.grupoPadrao==="chat"?"chat":"projetos"));
+  var titulo=apenasLlm
+    ?(prov?"Adicionar LLM CLI · "+prov.rotulo:"Adicionar LLM CLI direta")
+    :(grupo?"Montar equipe de "+grupo.rot:(prov?"Adicionar agente · "+prov.rotulo:"Adicionar agente"));
   abrirModal(titulo,function(card){
     var box=erroBox();
     if(!prov){
-      card.append(h("p",{class:"muted",texto:grupo?"Escolha a ferramenta: todos os papéis de "+grupo.rot+" serão criados com o modelo que você escolher a seguir.":"Escolha a ferramenta. A Estação já sabe o comando e lista os modelos disponíveis nela."}));
+      card.append(h("p",{class:"muted",texto:apenasLlm
+        ?"Escolha a CLI de IA para cadastrar uma LLM direta (usada nos Projetos e no topo da cadeia, separada do Chat)."
+        :(grupo?"Escolha a ferramenta: todos os papéis de "+grupo.rot+" serão criados com o modelo que você escolher a seguir.":"Escolha a ferramenta. A Estação já sabe o comando e lista os modelos disponíveis nela.")}));
       if(!CATALOGO){card.append(h("p",{class:"muted",texto:"Detectando ferramentas instaladas…"}));carregarCatalogo().then(function(){abrirAssistente(null,op);});return;}
       card.append(h("div",{class:"grid est-grid-cols-180px"},CATALOGO.filter(function(p){return p.instalado&&ferramentaAtiva(p.fornecedor);}).map(function(p){
         var st=statusProvedor(p);
@@ -1171,7 +1180,7 @@ function abrirAssistente(prov,op){
         ]);
       })));
       card.append(h("div",{class:"row est-justify-space-between est-mt-6px"},[
-        grupo?h("span",{}):h("button",{type:"button",class:"quiet-button",texto:"Comando personalizado…",onclick:function(){abrirModalModelo({id:"",nome:"",modelo:"",papel:"",funcao:op.funcao||"",fornecedor:"outro",comando:""});}}),
+        grupo?h("span",{}):h("button",{type:"button",class:"quiet-button",texto:"Comando personalizado…",onclick:function(){abrirModalModelo({id:"",nome:"",modelo:"",papel:"",funcao:apenasLlm?"":(op.funcao||""),grupo:grupoAlvo,fornecedor:"outro",comando:""});}}),
         h("button",{type:"button",class:"quiet-button",texto:"↻ Detectar de novo",onclick:function(){CATALOGO=null;carregarCatalogo(true).then(function(){abrirAssistente(null,op);});}})
       ]));
       return;
@@ -1187,23 +1196,25 @@ function abrirAssistente(prov,op){
       return escolhido?escolhido.nome:(outro.value.trim()?prov.rotulo+" "+outro.value.trim():prov.rotulo);
     }
     function perfilChat(pp){
-      return (grupo?.id||pp?.grupo||op.grupoPadrao)==="chat"?prov.perfil_chat:null;
+      return (grupoAlvo==="chat"||(pp&&pp.grupo==="chat"))?prov.perfil_chat:null;
     }
     function comandoSugerido(pp){
       var perfil=perfilChat(pp);
       if(perfil&&perfil.modelo===escolhido?.id)return perfil.comando;
       return comandoComPermissao(prov.comando,prov.fornecedor,pp);
     }
-    var func=seletorPapel(op.funcao||"",function(pp){
-      papelAtual=pp;
-      if(!modeloManual){
-        var perfil=perfilChat(pp);
-        escolhido=prov.modelos.find(function(m){return m.id===perfil?.modelo;})||prov.modelos[0]||null;
-        if(lista)desenharLista();
-      }
-      if(!nomeMexido)nome.value=nomeSugerido();
-      if(!cmdMexido)cmd.value=comandoSugerido(pp);
-    });
+    var func=apenasLlm
+      ?{sel:{value:""},el:null}
+      :seletorPapel(op.funcao||"",function(pp){
+        papelAtual=pp;
+        if(!modeloManual){
+          var perfil=perfilChat(pp);
+          escolhido=prov.modelos.find(function(m){return m.id===perfil?.modelo;})||prov.modelos[0]||null;
+          if(lista)desenharLista();
+        }
+        if(!nomeMexido)nome.value=nomeSugerido();
+        if(!cmdMexido)cmd.value=comandoSugerido(pp);
+      },grupoAlvo);
     var busca=h("input",{type:"search",placeholder:"Filtrar modelos…"});
     var lista=h("div",{class:"modelo-lista"});
     function marcar(m){
@@ -1223,8 +1234,8 @@ function abrirAssistente(prov,op){
     busca.addEventListener("input",desenharLista);
     desenharLista();
     var papel=h("input",{placeholder:"Ex.: Backend, Frontend (opcional)"});
-    var semProjeto=grupo&&grupo.id==="chat"?"— abrir na sala \"Conversas\" —":"— não adicionar a um projeto agora —";
-    var alvosProj=grupo&&grupo.id==="chat"?E.projetos.filter(ehChat):E.projetos.filter(function(p){return !ehChat(p);});
+    var semProjeto=grupoAlvo==="chat"?"— abrir na sala \"Conversas\" —":"— não adicionar a um projeto agora —";
+    var alvosProj=grupoAlvo==="chat"?E.projetos.filter(ehChat):E.projetos.filter(function(p){return !ehChat(p);});
     var proj=h("select",{},[h("option",{value:"",texto:semProjeto})].concat(alvosProj.map(function(p){return h("option",{value:p.id,texto:p.nome});})));
     var papeisGrupo=grupo?(E.papeis||[]).filter(function(pp){return pp.grupo===grupo.id;}):[];
     function adicionarAoProjeto(ids){
@@ -1245,10 +1256,10 @@ function abrirAssistente(prov,op){
       var lista=grupo?papeisGrupo:[papelAtual];
       lista.reduce(function(prom,pp){
         return prom.then(function(){
-          var grpFinal=pp?(pp.grupo==="chat"?"chat":"projetos"):(op.grupoPadrao||"projetos");
+          var grpFinal=apenasLlm?"projetos":(pp?(pp.grupo==="chat"?"chat":"projetos"):grupoAlvo);
           var ag=grupo
             ?{id:"",nome:nomeLivre(nomeCurto(pp)),modelo:id,papel:"",funcao:pp.id,grupo:grpFinal,fornecedor:prov.fornecedor,comando:comandoSugerido(pp)}
-            :{id:"",nome:nome.value,modelo:id,papel:papel.value,funcao:pp?pp.id:"",grupo:grpFinal,fornecedor:prov.fornecedor,comando:cmd.value};
+            :{id:"",nome:nome.value,modelo:id,papel:apenasLlm?"":papel.value,funcao:apenasLlm?"":(pp?pp.id:""),grupo:grpFinal,fornecedor:prov.fornecedor,comando:cmd.value};
           return api({tipo:"salvar_agente",agente:ag}).then(function(r){if(r&&r.id)criados.push(r.id);});
         });
       },Promise.resolve())
@@ -1261,15 +1272,15 @@ function abrirAssistente(prov,op){
       grupo?h("div",{class:"card est-p-10px est-grid est-gap-4px"},[h("strong",{class:"est-text-12px",texto:"Serão criados "+papeisGrupo.length+" agentes:"})].concat(papeisGrupo.map(function(pp){
         return h("span",{class:"muted"},[h("strong",{texto:nomeCurto(pp)+": "}),pp.legenda]);
       }))):func.el,
-      grupo?null:campo("Nome na equipe",nome),
-      grupo?null:campo("Especialidade (opcional)",papel),
-      E.projetos.length||(grupo&&grupo.id==="chat")?campo("Adicionar ao projeto",proj):null,
+      grupo?null:campo(apenasLlm?"Nome da LLM na Estação":"Nome na equipe",nome),
+      grupo||apenasLlm?null:campo("Especialidade (opcional)",papel),
+      alvosProj.length||(grupo&&grupo.id==="chat")?campo(grupoAlvo==="chat"?"Adicionar à sala de Chat":"Adicionar ao projeto",proj):null,
       h("p",{class:"muted",texto:"Consumo: "+prov.consumo}),
       grupo?null:h("details",{},[h("summary",{class:"muted",texto:"Avançado: comando executado (inclui a permissão sugerida para o papel)"}),h("div",{class:"est-mt-8px"},[cmd])]),
       box,
       h("div",{class:"row est-justify-space-between"},[
         h("button",{type:"button",class:"secondary-button",texto:"← Outra ferramenta",onclick:function(){abrirAssistente(null,op);}}),
-        h("button",{type:"submit",class:"primary-button",texto:grupo?"Criar "+papeisGrupo.length+" agentes":"Adicionar modelo"})
+        h("button",{type:"submit",class:"primary-button",texto:grupo?"Criar "+papeisGrupo.length+" agentes":(apenasLlm?"Adicionar LLM":"Adicionar agente")})
       ])
     ]));
   });
@@ -1328,9 +1339,10 @@ function telaModelos(){
   if(!CATALOGO)carregarCatalogo();
   var llmsDiretas=E.agentes.filter(ehLlmDireta);
   var agProj=E.agentes.filter(function(a){return !ehLlmDireta(a)&&grupoDoAgente(a)==="projetos";});
-  var agChat=E.agentes.filter(function(a){return !ehLlmDireta(a)&&grupoDoAgente(a)==="chat";});
+  var agChat=E.agentes.filter(function(a){return grupoDoAgente(a)==="chat";});
   var grupoAtual=GRUPOS_PAPEL.find(function(g){return g.id===abaModelos;})||GRUPOS_PAPEL[0];
-  var listaAgentes=abaModelos==="chat"?agChat:agProj;
+  var ehAbaChat=abaModelos==="chat";
+  var listaAgentes=ehAbaChat?agChat:agProj;
   var papeisGrupo=(E.papeis||[]).filter(function(pp){return pp.grupo===grupoAtual.id;});
 
   var box=erroBox();
@@ -1339,53 +1351,43 @@ function telaModelos(){
     h("div",{class:"head-bar"},[
       h("div",{},[
         h("h1",{texto:"LLMs & Agentes"}),
-        h("p",{class:"sub",texto:"Camada superior com suas LLMs (motores e CLIs diretas) alimentando os Agentes especializados abaixo na cadeia."})
+        h("p",{class:"sub",texto:ehAbaChat
+          ?"Ambiente separado de Chat (Chalé 3D & Conversas). Os agentes de Chat não participam de Projetos nem se misturam com as LLMs CLI."
+          :"Ambiente de Trabalho (Projetos): LLMs CLI diretas no topo alimentando seus Agentes de Projetos — totalmente separados dos agentes de Chat."})
       ]),
       h("div",{class:"row"},[
         h("button",{type:"button",class:"secondary-button",title:"Escolhe quantos agentes criar para cada papel usando as ferramentas selecionadas",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}}),
-        h("button",{type:"button",class:"secondary-button",texto:"+ Nova LLM",onclick:function(){abrirAssistente(null,{grupoPadrao:"projetos"});}}),
-        h("button",{type:"button",class:"primary-button",texto:"+ Novo Agente",onclick:function(){abrirAssistente(null,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{funcao:"desenvolvedor",grupoPadrao:"projetos"});}})
+        !ehAbaChat?h("button",{type:"button",class:"secondary-button",texto:"+ Nova LLM",onclick:function(){abrirAssistente(null,{apenasLlm:true,grupoPadrao:"projetos"});}}):null,
+        h("button",{type:"button",class:"primary-button",texto:ehAbaChat?"+ Novo Agente de Chat":"+ Novo Agente de Projeto",onclick:function(){abrirAssistente(null,ehAbaChat?{funcao:"pessoa",grupoPadrao:"chat"}:{funcao:"desenvolvedor",grupoPadrao:"projetos"});}})
       ])
     ]),
-    h("div",{class:"chain-banner"},[
-      h("span",{class:"pill llm",texto:"⚡ 1. LLMs & CLIs (topo da cadeia)"}),
-      h("span",{class:"muted",texto:"→"}),
-      h("span",{class:"pill ok",texto:"🤖 2. Agentes especializados"}),
-      h("span",{class:"muted",texto:"→"}),
-      h("span",{class:"pill accent",texto:"▦ 3. Projetos, Chats & Tarefas"})
+    h("div",{class:"tabs-bar",role:"tablist","aria-label":"Ambientes separados: Projetos/LLMs e Chat"},[
+      h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(!ehAbaChat),onclick:function(){abaModelos="projetos";desenhar();}},[
+        "⚡ LLMs & Agentes de Projetos",
+        h("span",{class:"tab-count",texto:String(llmsDiretas.length+agProj.length)})
+      ]),
+      h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(ehAbaChat),onclick:function(){abaModelos="chat";desenhar();}},[
+        "💬 Agentes de Chat (separado)",
+        h("span",{class:"tab-count",texto:String(agChat.length)})
+      ])
     ]),
+    ehAbaChat
+      ? h("div",{class:"chain-banner"},[
+          h("span",{class:"pill accent",texto:"💬 Ambiente separado de Chat"}),
+          h("span",{class:"muted",texto:"→"}),
+          h("span",{class:"pill ok",texto:"Chalé 3D & Salas de Conversa"}),
+          h("span",{class:"muted",texto:"· Nunca entra nas LLMs CLI nem nos Projetos"})
+        ])
+      : h("div",{class:"chain-banner"},[
+          h("span",{class:"pill llm",texto:"⚡ 1. LLMs & CLIs (topo da cadeia)"}),
+          h("span",{class:"muted",texto:"→"}),
+          h("span",{class:"pill ok",texto:"🤖 2. Agentes de Projetos"}),
+          h("span",{class:"muted",texto:"→"}),
+          h("span",{class:"pill accent",texto:"▦ 3. Projetos & Tarefas"})
+        ]),
     box,
     ok
   );
-
-  // NÍVEL 1 (TOPO): LLMs / Ferramentas detectadas e CLIs diretas
-  var instTotal=(CATALOGO||[]).filter(function(p){return p.instalado;}).length;
-  var instAtivas=(CATALOGO||[]).filter(function(p){return p.instalado&&ferramentaAtiva(p.fornecedor);}).length;
-  raiz.append(h("div",{class:"row est-justify-space-between est-items-baseline est-mt-8px"},[
-    h("div",{class:"row est-items-baseline est-gap-10px"},[
-      h("h2",{class:"est-m-0",texto:"⚡ Nível 1 · Ferramentas & LLMs neste computador"}),
-      CATALOGO?h("span",{class:"muted",texto:instAtivas+" de "+instTotal+" selecionada(s)"}):null
-    ]),
-    h("button",{type:"button",class:"quiet-button est-text-11px",texto:"↻ Detectar de novo",onclick:function(){CATALOGO=null;carregarCatalogo(true);}})
-  ]));
-  var ferr=h("div",{class:"grid est-grid-cols-220px est-m-10px-0-22px"});
-  if(!CATALOGO)ferr.append(h("p",{class:"muted",texto:CATALOGO_ERRO?"Não foi possível carregar as ferramentas agora. Clique em ↻ Detectar de novo.":"Detectando ferramentas de IA instaladas…"}));
-  (CATALOGO||[]).forEach(function(p){
-    var st=statusProvedor(p);
-    var ativa=p.instalado&&ferramentaAtiva(p.fornecedor);
-    ferr.append(h("div",{class:"card"+(ativa?"":" est-opacity-inactive")+" est-grid est-gap-8px"},[
-      h("div",{class:"row"},[h("span",{class:"av "+avClasse(p.fornecedor),texto:iniciais(p.rotulo)}),h("div",{class:"est-flex-1 est-min-w-0"},[h("strong",{texto:p.rotulo}),h("div",{class:"muted",texto:p.instalado?(p.modelos.length?p.modelos.length+" modelos disponíveis":"modelo padrão"):"não encontrado"})])]),
-      h("span",{class:"pill est-justify-self-start "+st.cls,texto:st.txt}),
-      p.dica?h("p",{class:"muted est-m-0 est-text-11px",texto:p.dica}):null,
-      p.instalado?h("div",{class:"row est-gap-6px"},[
-        ativa?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Usar LLM",onclick:function(){abrirAssistente(p,abaModelos==="chat"?{funcao:"pessoa",grupoPadrao:"chat"}:{grupoPadrao:"projetos"});}}):null,
-        ativa
-          ?h("button",{type:"button",class:"quiet-button btn-parar",title:"Remove esta ferramenta da lista selecionável neste computador",texto:"Remover",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:false}).catch(falha(box));}})
-          :h("button",{type:"button",class:"secondary-button est-flex-1",title:"Reativa esta ferramenta neste computador",texto:"+ Ativar ferramenta",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:true}).catch(falha(box));}})
-      ]):null
-    ]));
-  });
-  raiz.append(ferr);
 
   function renderCartaoModeloOuAgente(a,ehLlm){
     var ausente=cliAusente(a.id),pv=provedor(a.fornecedor);
@@ -1410,6 +1412,11 @@ function telaModelos(){
         selM
       ]);
     }
+    var tipoBadge=ehLlm
+      ?"⚡ LLM CLI direta (Projetos)"
+      :(grupoDoAgente(a)==="chat"
+        ?"💬 Agente de Chat ("+(rotuloFornecedor(a.fornecedor))+" → "+(papelDe(a)?nomeCurto(papelDe(a)):(a.papel||"Conversa"))+")"
+        :"🤖 Agente de Projeto ("+(rotuloFornecedor(a.fornecedor))+" → "+(papelDe(a)?nomeCurto(papelDe(a)):(a.papel||"Especialista"))+")");
     return h("div",{class:"card p-card"},[
       h("div",{class:"p-card-head"},[
         avatar(a),
@@ -1420,7 +1427,7 @@ function telaModelos(){
         h("span",{class:"pill "+st.cls,texto:st.txt})
       ]),
       h("div",{class:"row est-gap-6px"},[
-        h("span",{class:"pill "+(ehLlm?"llm":"ok"),texto:ehLlm?"⚡ LLM CLI direta":"🤖 Agente ("+(rotuloFornecedor(a.fornecedor))+" → "+(papelDe(a)?nomeCurto(papelDe(a)):(a.papel||"Especialista"))+")"})
+        h("span",{class:"pill "+(ehLlm?"llm":(grupoDoAgente(a)==="chat"?"accent":"ok")),texto:tipoBadge})
       ]),
       semLogin?h("p",{class:"muted est-m-0 est-text-11px",texto:pv.dica}):null,
       !ehLlm&&papelDe(a)?h("p",{class:"muted est-m-0"},[h("span",{class:"pill accent",texto:papelDe(a).nome})," ",papelDe(a).legenda]):null,
@@ -1431,7 +1438,7 @@ function telaModelos(){
         h("span",{class:"pill accent",texto:"consumo configurado"})
       ]),
       h("div",{class:"p-card-foot"},[
-        h("span",{class:"muted",texto:E.projetos.filter(function(p){return p.agentes.indexOf(a.id)>=0;}).map(function(p){return p.nome;}).join(", ")||"Em nenhum projeto"}),
+        h("span",{class:"muted",texto:E.projetos.filter(function(p){return p.agentes.indexOf(a.id)>=0;}).map(function(p){return p.nome;}).join(", ")||(ehAbaChat?"Em nenhum chat":"Em nenhum projeto")}),
         h("div",{class:"row"},[
           h("button",{type:"button",class:"quiet-button",title:"Envia um prompt curto de teste para validar se esta CLI responde",texto:"Testar",onclick:function(ev){
             var btn=ev.currentTarget;btn.disabled=true;btn.textContent="Testando…";box.textContent="";ok.textContent="";
@@ -1459,39 +1466,59 @@ function telaModelos(){
     ]);
   }
 
-  // NÍVEL 1B: LLMs diretas configuradas (ACIMA dos Agentes)
-  raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-12px est-mb-10px"},[
-    h("h2",{class:"est-m-0",texto:"⚡ LLMs diretas configuradas ("+llmsDiretas.length+")"}),
-    h("button",{type:"button",class:"quiet-button est-text-11-5px",texto:"+ Adicionar LLM direta",onclick:function(){abrirAssistente(null,{grupoPadrao:"projetos"});}})
-  ]));
-  if(!llmsDiretas.length){
-    raiz.append(h("div",{class:"card est-p-16px est-mb-16px"},[
-      h("p",{class:"muted est-m-0",texto:"Nenhuma LLM CLI direta cadastrada ainda. Use “Configurar automático” ou “+ Adicionar LLM direta” para manter seus modelos base acima dos Agentes."})
+  if(!ehAbaChat){
+    // NÍVEL 1 (TOPO): LLMs / Ferramentas detectadas e CLIs diretas (exclusivo de Projetos)
+    var instTotal=(CATALOGO||[]).filter(function(p){return p.instalado;}).length;
+    var instAtivas=(CATALOGO||[]).filter(function(p){return p.instalado&&ferramentaAtiva(p.fornecedor);}).length;
+    raiz.append(h("div",{class:"row est-justify-space-between est-items-baseline est-mt-8px"},[
+      h("div",{class:"row est-items-baseline est-gap-10px"},[
+        h("h2",{class:"est-m-0",texto:"⚡ Nível 1 · Ferramentas & LLMs neste computador"}),
+        CATALOGO?h("span",{class:"muted",texto:instAtivas+" de "+instTotal+" selecionada(s)"}):null
+      ]),
+      h("button",{type:"button",class:"quiet-button est-text-11px",texto:"↻ Detectar de novo",onclick:function(){CATALOGO=null;carregarCatalogo(true);}})
     ]));
-  }else{
-    var gLlms=h("div",{class:"grid est-mb-20px"});
-    llmsDiretas.forEach(function(a){gLlms.append(renderCartaoModeloOuAgente(a,true));});
-    raiz.append(gLlms);
+    var ferr=h("div",{class:"grid est-grid-cols-220px est-m-10px-0-22px"});
+    if(!CATALOGO)ferr.append(h("p",{class:"muted",texto:CATALOGO_ERRO?"Não foi possível carregar as ferramentas agora. Clique em ↻ Detectar de novo.":"Detectando ferramentas de IA instaladas…"}));
+    (CATALOGO||[]).forEach(function(p){
+      var st=statusProvedor(p);
+      var ativa=p.instalado&&ferramentaAtiva(p.fornecedor);
+      ferr.append(h("div",{class:"card"+(ativa?"":" est-opacity-inactive")+" est-grid est-gap-8px"},[
+        h("div",{class:"row"},[h("span",{class:"av "+avClasse(p.fornecedor),texto:iniciais(p.rotulo)}),h("div",{class:"est-flex-1 est-min-w-0"},[h("strong",{texto:p.rotulo}),h("div",{class:"muted",texto:p.instalado?(p.modelos.length?p.modelos.length+" modelos disponíveis":"modelo padrão"):"não encontrado"})])]),
+        h("span",{class:"pill est-justify-self-start "+st.cls,texto:st.txt}),
+        p.dica?h("p",{class:"muted est-m-0 est-text-11px",texto:p.dica}):null,
+        p.instalado?h("div",{class:"row est-gap-6px"},[
+          ativa?h("button",{type:"button",class:"secondary-button est-flex-1",texto:"+ Usar LLM",onclick:function(){abrirAssistente(p,{apenasLlm:true,grupoPadrao:"projetos"});}}):null,
+          ativa
+            ?h("button",{type:"button",class:"quiet-button btn-parar",title:"Remove esta ferramenta da lista selecionável neste computador",texto:"Remover",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:false}).catch(falha(box));}})
+            :h("button",{type:"button",class:"secondary-button est-flex-1",title:"Reativa esta ferramenta neste computador",texto:"+ Ativar ferramenta",onclick:function(){api({tipo:"alternar_ferramenta",fornecedor:p.fornecedor,ativa:true}).catch(falha(box));}})
+        ]):null
+      ]));
+    });
+    raiz.append(ferr);
+
+    // NÍVEL 1B: LLMs diretas configuradas (ACIMA dos Agentes de Projeto, separadas do Chat)
+    raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-12px est-mb-10px"},[
+      h("h2",{class:"est-m-0",texto:"⚡ LLMs diretas configuradas ("+llmsDiretas.length+")"}),
+      h("button",{type:"button",class:"quiet-button est-text-11-5px",texto:"+ Adicionar LLM direta",onclick:function(){abrirAssistente(null,{apenasLlm:true,grupoPadrao:"projetos"});}})
+    ]));
+    if(!llmsDiretas.length){
+      raiz.append(h("div",{class:"card est-p-16px est-mb-16px"},[
+        h("p",{class:"muted est-m-0",texto:"Nenhuma LLM CLI direta cadastrada ainda. Use “+ Adicionar LLM direta” ou “+ Usar LLM” acima para usar Codex, Claude ou Gemini diretamente nos Projetos."})
+      ]));
+    }else{
+      var gLlms=h("div",{class:"grid est-mb-20px"});
+      llmsDiretas.forEach(function(a){gLlms.append(renderCartaoModeloOuAgente(a,true));});
+      raiz.append(gLlms);
+    }
   }
 
-  // NÍVEL 2 (ABAIXO DAS LLMs): Agentes especializados
-  raiz.append(h("div",{class:"tabs-bar",role:"tablist","aria-label":"Categorias de agentes"},[
-    h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="projetos"),onclick:function(){abaModelos="projetos";desenhar();}},[
-      "🤖 Agentes de Projetos",
-      h("span",{class:"tab-count",texto:String(agProj.length)})
-    ]),
-    h("button",{type:"button",role:"tab",class:"tab-btn","aria-selected":String(abaModelos==="chat"),onclick:function(){abaModelos="chat";desenhar();}},[
-      "🤖 Agentes de Chat",
-      h("span",{class:"tab-count",texto:String(agChat.length)})
-    ])
-  ]));
-
+  // NÍVEL 2: Agentes (de Projetos na aba Projetos, ou de Chat na aba separada de Chat)
   raiz.append(h("div",{class:"row est-justify-space-between est-items-center est-mt-20px est-mb-10px"},[
-    h("h2",{class:"est-m-0",texto:"🤖 Nível 2 · Agentes de "+grupoAtual.rot+" ("+listaAgentes.length+")"}),
+    h("h2",{class:"est-m-0",texto:(ehAbaChat?"💬 Agentes de Chat (":"🤖 Nível 2 · Agentes de Projetos (")+listaAgentes.length+")"}),
     listaAgentes.length?h("button",{type:"button",class:"quiet-button btn-parar est-text-11-5px",texto:"Excluir todos de "+grupoAtual.rot,onclick:function(){
       confirmarAcao({
         titulo:"Excluir todos os agentes de "+grupoAtual.rot+"?",
-        mensagem:"Todos os "+listaAgentes.length+" agentes de "+grupoAtual.rot+" serão removidos e sairão de todos os projetos.",
+        mensagem:"Todos os "+listaAgentes.length+" agentes de "+grupoAtual.rot+" serão removidos e sairão de todos os "+(ehAbaChat?"chats":"projetos")+".",
         textoConfirmar:"Excluir todos",
         perigo:true
       }).then(function(sim){
@@ -1505,8 +1532,10 @@ function telaModelos(){
   ]));
   if(!listaAgentes.length){
     raiz.append(h("div",{class:"card est-text-align-center est-p-28px"},[
-      h("strong",{texto:"Nenhum agente especializado de "+grupoAtual.rot+" cadastrado ainda"}),
-      h("p",{class:"muted est-m-6px-0-14px",texto:"Clique em “Configurar automático ("+grupoAtual.rot+")” para criar seus agentes conectados às LLMs selecionadas acima."}),
+      h("strong",{texto:"Nenhum agente de "+grupoAtual.rot+" cadastrado ainda"}),
+      h("p",{class:"muted est-m-6px-0-14px",texto:ehAbaChat
+        ?"Clique em “Configurar automático (Chat)” para criar os participantes do Chalé 3D e das salas de Chat."
+        :"Clique em “Configurar automático (Projetos)” para criar seus agentes especializados ligados às ferramentas acima."}),
       h("div",{class:"row est-justify-center"},[
         h("button",{type:"button",class:"primary-button",texto:"Configurar automático ("+grupoAtual.rot+")",onclick:function(){abrirModalAutoConfig(grupoAtual,papeisGrupo,ok);}})
       ])
@@ -1517,11 +1546,11 @@ function telaModelos(){
     raiz.append(g);
   }
 
-  // 3. Papéis pré-definidos por último, em formato de lista organizada
+  // 3. Papéis pré-definidos do ambiente selecionado
   var papeisLista=h("div",{class:"role-list"},[
     h("div",{class:"role-list-head"},[
       h("strong",{class:"est-text-14px",texto:"Papéis de "+grupoAtual.rot}),
-      h("span",{class:"muted",texto:grupoAtual.id==="projetos"?"funções de trabalho nos projetos":"perfis de conversa e debate"})
+      h("span",{class:"muted",texto:ehAbaChat?"perfis exclusivos de conversa e debate no Chat":"funções de trabalho nos projetos"})
     ])
   ].concat(papeisGrupo.map(function(pp){
     var atribuidos=E.agentes.filter(function(a){return a.funcao===pp.id;});
@@ -1533,7 +1562,7 @@ function telaModelos(){
         ]),
         h("p",{class:"role-row-desc",texto:pp.legenda})
       ]),
-      h("button",{type:"button",class:"secondary-button est-p-6px-12px est-text-12px est-flex-shrink-0",texto:"+ Criar",onclick:function(){abrirAssistente(null,{funcao:pp.id});}})
+      h("button",{type:"button",class:"secondary-button est-p-6px-12px est-text-12px est-flex-shrink-0",texto:"+ Criar",onclick:function(){abrirAssistente(null,{funcao:pp.id,grupoPadrao:grupoAtual.id});}})
     ]);
   })));
   raiz.append(h("h2",{texto:"Papéis pré-definidos · "+grupoAtual.rot}),papeisLista);
@@ -1711,7 +1740,7 @@ function bolhaChat(m,p,box){
       h("div",{class:"dc-msg-head"},[
         h("span",{class:"dc-msg-name "+(ehVoce?"":avClasse(ag&&ag.fornecedor)),texto:nomeAutor(m.autor)}),
         ag&&rotuloPapel(ag)?h("span",{class:"dc-tag role",texto:rotuloPapel(ag)}):null,
-        ag&&ag.fornecedor?h("span",{class:"dc-tag",texto:rotuloFornecedor(ag.fornecedor)+(ag.modelo?" · "+ag.modelo:"")}):null,
+        ag&&ag.fornecedor?h("span",{class:"dc-tag model",texto:rotuloFornecedor(ag.fornecedor)+(ag.modelo?" · "+ag.modelo:"")}):null,
         h("span",{class:"dc-time",texto:horaBR(m.em)}),
         m.estado==="pensando"?h("span",{class:"pill warn est-p-1px-6px est-text-10px",texto:"● respondendo…"}):null,
         m.estado==="erro"?h("span",{class:"pill err est-p-1px-6px est-text-10px",texto:"erro"}):null
@@ -2280,8 +2309,12 @@ function seletorModelos(sel,op){
     sec.append(chipsRow);
     wrap.append(sec);
   }
-  renderGrupoChips("⚡ LLMs (topo da cadeia)",baseLlms);
-  renderGrupoChips("🤖 Agentes especializados (abaixo das LLMs)",baseEquipe);
+  if(filtro==="chat"){
+    renderGrupoChips("💬 Agentes de Chat",ordenados);
+  }else{
+    renderGrupoChips("⚡ LLMs (topo da cadeia)",baseLlms);
+    renderGrupoChips("🤖 Agentes especializados (abaixo das LLMs)",baseEquipe);
+  }
   if(!ordenados.length)wrap.append(h("span",{class:"muted"},["Nenhuma LLM ou Agente de "+(filtro==="chat"?"Chat":"Projetos")+" cadastrado ainda. ",h("a",{href:"modelos",texto:"Cadastrar LLMs & Agentes"})]));
   cont.append(wrap);
   cont.valor=function(){return Array.from(marcados);};
@@ -2832,13 +2865,22 @@ function termPost(url,body){
     return r.status===204?null:r.json();
   });
 }
+function sessoesTerminalDoProjeto(projCtx){
+  if(!projCtx)return TERMS.sessions;
+  return TERMS.sessions.filter(function(s){
+    return s.projeto_id===projCtx.id||(!s.projeto_id&&projCtx.pasta&&s.pasta===projCtx.pasta);
+  });
+}
 function atualizarBadgeStatusTerminal(){
-  var badgeProj=raiz.querySelector(".chan[aria-selected='true'] .chan-meta small");
-  if(PAG==="projeto"&&aba==="terminal"){
+  if(PAG==="projeto"){
+    var p=E&&E.projetos&&E.projetos.find(function(x){return x.id===PROJ;});
+    var vis=sessoesTerminalDoProjeto(p||null);
     var sub=raiz.querySelector(".chan-term-btn small");
-    if(sub)sub.textContent=TERMS.sessions.filter(function(s){return s.vivo;}).length+" ativo(s) · "+TERMS.sessions.length+" aba(s)";
-    var st=raiz.querySelector(".status-cli-term");
-    if(st)st.textContent="multi-terminal ("+TERMS.sessions.length+")";
+    if(sub)sub.textContent=vis.filter(function(s){return s.vivo;}).length+" ativo(s) · "+vis.length+" aba(s)";
+    if(aba==="terminal"){
+      var st=raiz.querySelector(".status-cli-term");
+      if(st)st.textContent="multi-terminal ("+vis.length+")";
+    }
   }
 }
 function enviarEntradaTerminal(id,texto){
@@ -2879,6 +2921,7 @@ function conectarStreamTerminal(sessao,view){
   view.ctrl=ctrl;
   requisicao("estacao/api/terminais/"+encodeURIComponent(sessao.id)+"/stream",{
     credentials:"same-origin",
+    headers:{"X-Estacao-UI":"1"},
     signal:ctrl.signal
   }).then(function(resp){
     if(!resp.ok||!resp.body)throw new Error("Erro ao conectar terminal ("+resp.status+")");
@@ -3039,10 +3082,10 @@ function atualizarStageTerminalSeVisivel(){
   }
 }
 function carregarTerminais(projCtx){
-  if(TERMS.carregando)return Promise.resolve(TERMS.sessions);
+  if(TERMS.carregando)return Promise.resolve(sessoesTerminalDoProjeto(projCtx));
   TERMS.carregando=true;
   TERMS.erro="";
-  return requisicao("estacao/api/terminais",{credentials:"same-origin",cache:"no-store"})
+  return requisicao("estacao/api/terminais",{credentials:"same-origin",cache:"no-store",headers:{"X-Estacao-UI":"1"}})
     .then(function(r){
       if(!r.ok)throw new Error("Erro ao listar terminais ("+r.status+")");
       return r.json();
@@ -3052,11 +3095,12 @@ function carregarTerminais(projCtx){
       TERMS.inicializado=true;
       var idsAtivos=new Set(TERMS.sessions.map(function(s){return s.id;}));
       Array.from(TERMS.views.keys()).forEach(function(id){if(!idsAtivos.has(id))descartarViewTerminal(id);});
-      if(TERMS.sessions.length&&!idsAtivos.has(TERMS.ativoId)){
-        TERMS.ativoId=TERMS.sessions[0].id;
+      var visiveis=sessoesTerminalDoProjeto(projCtx);
+      if(visiveis.length&&!visiveis.some(function(s){return s.id===TERMS.ativoId;})){
+        TERMS.ativoId=visiveis[0].id;
       }
       var autoKey=projCtx?projCtx.id:"__global__";
-      if(!TERMS.sessions.length&&!TERMS.autoAbertaPara.has(autoKey)){
+      if(!visiveis.length&&!TERMS.autoAbertaPara.has(autoKey)){
         TERMS.autoAbertaPara.add(autoKey);
         return abrirNovoTerminal({
           pasta:projCtx&&projCtx.pasta?projCtx.pasta:"",
@@ -3065,7 +3109,7 @@ function carregarTerminais(projCtx){
         },projCtx);
       }
       atualizarStageTerminalSeVisivel();
-      return TERMS.sessions;
+      return visiveis;
     })
     .catch(function(err){
       TERMS.erro=err&&err.message?err.message:"Falha ao carregar terminais.";
@@ -3103,10 +3147,11 @@ function fecharTerminalSessao(id,projCtx){
   return termPost("estacao/api/terminais/fechar",{id:id}).then(function(){
     descartarViewTerminal(id);
     TERMS.sessions=TERMS.sessions.filter(function(s){return s.id!==id;});
+    var visiveis=sessoesTerminalDoProjeto(projCtx||TERMS.stageProj||null);
     if(TERMS.ativoId===id){
-      TERMS.ativoId=TERMS.sessions.length?TERMS.sessions[0].id:"";
+      TERMS.ativoId=visiveis.length?visiveis[0].id:"";
     }
-    if(TERMS.sessions.length<2)TERMS.layout="single";
+    if(visiveis.length<2)TERMS.layout="single";
     atualizarStageTerminalSeVisivel();
   }).catch(function(err){
     mostrarToast(err&&err.message?err.message:"Erro ao fechar terminal.");
@@ -3179,14 +3224,15 @@ function renderPainelXterm(sessao,isAtivo,projCtx){
 function preencherStageTerminal(stage,projCtx){
   TERMS.stageEl=stage;
   TERMS.stageProj=projCtx||null;
-  var ativoIdx=TERMS.sessions.findIndex(function(s){return s.id===TERMS.ativoId;});
-  if(ativoIdx<0&&TERMS.sessions.length){
+  var visiveis=sessoesTerminalDoProjeto(projCtx);
+  var ativoIdx=visiveis.findIndex(function(s){return s.id===TERMS.ativoId;});
+  if(ativoIdx<0&&visiveis.length){
     ativoIdx=0;
-    TERMS.ativoId=TERMS.sessions[0].id;
+    TERMS.ativoId=visiveis[0].id;
   }
 
   var pastaPadrao=projCtx&&projCtx.pasta?projCtx.pasta:"";
-  var tabBar=h("div",{class:"herdr-tabs"},TERMS.sessions.map(function(s){
+  var tabBar=h("div",{class:"herdr-tabs"},visiveis.map(function(s){
     var isAtivo=s.id===TERMS.ativoId;
     return h("div",{class:"herdr-tab"+(isAtivo?" active":""),onclick:function(){
       TERMS.ativoId=s.id;
@@ -3208,7 +3254,7 @@ function preencherStageTerminal(stage,projCtx){
       }})
     ]);
   }).concat([
-    h("button",{type:"button",class:"herdr-tab-add",title:"Abrir novo terminal PTY real",texto:"+ Terminal",onclick:function(){
+    h("button",{type:"button",class:"herdr-tab-add",title:"Abrir novo terminal PTY real neste projeto",texto:"+ Terminal",onclick:function(){
       abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
     }}),
     h("button",{type:"button",class:"herdr-tab-split herdr-tab-split-first"+(TERMS.layout==="single"?" active":""),title:"1 terminal por vez",texto:"▢ 1x",onclick:function(){
@@ -3217,7 +3263,7 @@ function preencherStageTerminal(stage,projCtx){
     }}),
     h("button",{type:"button",class:"herdr-tab-split"+(TERMS.layout==="split2"?" active":""),title:"Dividir 2 terminais lado a lado",texto:"⊞ 2x",onclick:function(){
       TERMS.layout="split2";
-      if(TERMS.sessions.length<2){
+      if(visiveis.length<2){
         abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
       }else{
         atualizarStageTerminalSeVisivel();
@@ -3225,7 +3271,7 @@ function preencherStageTerminal(stage,projCtx){
     }}),
     h("button",{type:"button",class:"herdr-tab-split"+(TERMS.layout==="grid4"?" active":""),title:"Grade com até 4 terminais simultâneos",texto:"⊞ 4x",onclick:function(){
       TERMS.layout="grid4";
-      if(TERMS.sessions.length<2){
+      if(visiveis.length<2){
         abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
       }else{
         atualizarStageTerminalSeVisivel();
@@ -3242,35 +3288,35 @@ function preencherStageTerminal(stage,projCtx){
   ]));
 
   var body;
-  if(TERMS.erro&&!TERMS.sessions.length){
+  if(TERMS.erro&&!visiveis.length){
     body=h("div",{class:"herdr-single-grid est-p-16px"},[
       h("p",{class:"erro",texto:TERMS.erro}),
       h("button",{type:"button",class:"primary-button est-justify-self-start",texto:"+ Abrir Terminal",onclick:function(){
         abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
       }})
     ]);
-  }else if(!TERMS.sessions.length){
+  }else if(!visiveis.length){
     body=h("div",{class:"herdr-single-grid est-p-24px est-text-align-center"},[
-      h("p",{class:"muted",texto:TERMS.inicializado?"Nenhum terminal aberto nesta sessão.":"Iniciando terminal PTY real…"}),
+      h("p",{class:"muted",texto:TERMS.inicializado?"Nenhum terminal aberto neste projeto.":"Iniciando terminal PTY real…"}),
       TERMS.inicializado?h("button",{type:"button",class:"primary-button est-m-auto",texto:"+ Abrir primeiro terminal",onclick:function(){
         abrirNovoTerminal({pasta:pastaPadrao,projetoId:projCtx?projCtx.id:""},projCtx);
       }}):null
     ]);
-  }else if(TERMS.layout==="grid4"&&TERMS.sessions.length>=2){
-    var vis4=TERMS.sessions.slice(0,4);
-    if(!vis4.some(function(s){return s.id===TERMS.ativoId;}))vis4[3]=TERMS.sessions[ativoIdx];
+  }else if(TERMS.layout==="grid4"&&visiveis.length>=2){
+    var vis4=visiveis.slice(0,4);
+    if(!vis4.some(function(s){return s.id===TERMS.ativoId;}))vis4[3]=visiveis[ativoIdx];
     body=h("div",{class:"herdr-quad-grid"},vis4.map(function(s){
       return renderPainelXterm(s,s.id===TERMS.ativoId,projCtx);
     }));
-  }else if(TERMS.layout==="split2"&&TERMS.sessions.length>=2){
+  }else if(TERMS.layout==="split2"&&visiveis.length>=2){
     var segIdx=ativoIdx===0?1:0;
     body=h("div",{class:"herdr-split-grid"},[
-      renderPainelXterm(TERMS.sessions[ativoIdx],true,projCtx),
-      renderPainelXterm(TERMS.sessions[segIdx],false,projCtx)
+      renderPainelXterm(visiveis[ativoIdx],true,projCtx),
+      renderPainelXterm(visiveis[segIdx],false,projCtx)
     ]);
   }else{
     body=h("div",{class:"herdr-single-grid"},[
-      renderPainelXterm(TERMS.sessions[ativoIdx],true,projCtx)
+      renderPainelXterm(visiveis[ativoIdx],true,projCtx)
     ]);
   }
   stage.replaceChildren(tabBar,body);
@@ -3284,8 +3330,9 @@ function criarStageTerminal(key,projCtx){
   TERMS.stageKey=key;
   var stage=h("div",{class:"herdr-term-stage","data-term-key":key});
   preencherStageTerminal(stage,projCtx);
+  var visiveis=sessoesTerminalDoProjeto(projCtx);
   if(!TERMS.inicializado)carregarTerminais(projCtx);
-  else if(!TERMS.sessions.length&&projCtx&&!TERMS.autoAbertaPara.has(projCtx.id)){
+  else if(!visiveis.length&&projCtx&&!TERMS.autoAbertaPara.has(projCtx.id)){
     TERMS.autoAbertaPara.add(projCtx.id);
     abrirNovoTerminal({pasta:projCtx.pasta||"",projetoId:projCtx.id,nome:projCtx.nome+" #1"},projCtx);
   }
@@ -3293,36 +3340,6 @@ function criarStageTerminal(key,projCtx){
 }
 function painelTerminal(p){
   return [criarStageTerminal("proj:"+p.id,p)];
-}
-function telaTerminal(){
-  limpar3D();
-  var projs=(E&&E.projetos||[]).filter(function(p){return !ehChat(p)&&p.pasta;});
-  var selPasta=h("select",{class:"est-text-12px est-p-5px-8px",style:"max-width:280px;",ariaLabel:"Pasta para novo terminal"},[
-    h("option",{value:"",texto:"Pasta pessoal (~)"})
-  ].concat(projs.map(function(p){
-    return h("option",{value:p.pasta,texto:p.nome+" ("+p.pasta+")"});
-  })));
-  var wrap=h("div",{class:"est-term-page"},[
-    h("div",{class:"est-term-page-head"},[
-      h("div",{class:"row est-gap-10px"},[
-        h("h1",{texto:">_ Multi-Terminal"}),
-        h("span",{class:"pill ok",texto:"PTY interativo real · múltiplas abas"})
-      ]),
-      h("div",{class:"row"},[
-        selPasta,
-        h("button",{type:"button",class:"primary-button est-p-6px-12px est-text-12px",texto:"+ Novo Terminal",onclick:function(){
-          var projMatch=projs.find(function(p){return p.pasta===selPasta.value;});
-          abrirNovoTerminal({
-            pasta:selPasta.value||"",
-            projetoId:projMatch?projMatch.id:""
-          },projMatch||null);
-        }}),
-        h("button",{type:"button",class:"secondary-button est-p-6px-10px est-text-12px",title:"Atualizar lista de sessões",texto:"↻",onclick:function(){carregarTerminais(null);}})
-      ])
-    ]),
-    criarStageTerminal("global",null)
-  ]);
-  raiz.append(wrap);
 }
 
 /* ---------------------------------------------------------------- chat 2D estilo Buzz Agents */
@@ -3349,8 +3366,9 @@ function linhaChat(m,p,box){
     h("div",{class:"buzz-msg-main"},[
       h("div",{class:"buzz-msg-head"},[
         h("strong",{class:"l-quem "+(ehVoce?"":avClasse(a&&a.fornecedor)),texto:ehVoce?(perfilNostr().apelido||"Você"):nomeAutor(m.autor)}),
+        a&&ehLlmDireta(a)?h("span",{class:"buzz-pill llm",texto:"⚡ LLM"}):null,
         a&&rotuloPapel(a)?h("span",{class:"buzz-pill role",texto:rotuloPapel(a)}):null,
-        a&&a.modelo?h("span",{class:"buzz-pill",texto:a.modelo}):null,
+        a&&(a.modelo||a.fornecedor)?h("span",{class:"buzz-pill model",texto:a.modelo?(rotuloFornecedor(a.fornecedor)?rotuloFornecedor(a.fornecedor)+" · "+a.modelo:a.modelo):rotuloFornecedor(a.fornecedor)}):null,
         h("span",{class:"l-hora",texto:horaBR(m.em)}),
         m.estado==="pensando"?h("span",{class:"l-spin",texto:"⠋ coordenando…"}):null,
         m.estado==="erro"?h("span",{class:"l-erro",texto:"✕ erro"}):null,
@@ -3381,7 +3399,7 @@ function telaProjeto(){
   registrarPresencaLocal(p);
   var modoLlm=Boolean(p.modo_llm_direto);
   var llmsDiretas=E.agentes.filter(ehLlmDireta);
-  var llmsDisponiveis=llmsDiretas.length?llmsDiretas:E.agentes.slice();
+  var llmsDisponiveis=llmsDiretas.slice();
   var projAgIds=modoLlm
     ? llmsDisponiveis.map(function(a){return a.id;})
     : p.agentes.filter(function(id){var a=agente(id);return a&&grupoDoAgente(a)==="projetos";});
@@ -3453,7 +3471,7 @@ function telaProjeto(){
       h("span",{class:"av av-outro sm",texto:">_"}),
       h("div",{class:"chan-meta"},[
         h("strong",{texto:"Multi-Terminal"}),
-        h("small",{texto:TERMS.sessions.filter(function(s){return s.vivo;}).length+" ativo(s) · "+TERMS.sessions.length+" aba(s)"})
+        h("small",{texto:sessoesTerminalDoProjeto(p).filter(function(s){return s.vivo;}).length+" ativo(s) · "+sessoesTerminalDoProjeto(p).length+" aba(s)"})
       ])
     ])
   );
@@ -3539,14 +3557,20 @@ function telaProjeto(){
   // CENTRO: Chat 2D estilo Buzz Agents ou Multi-Terminal estilo Herdr
   var colCentro=h("section",{class:"pane pane-cli","aria-label":aba==="terminal"?"Multi-Terminal":"Chat do Projeto"});
   if(aba==="terminal"){
+    var stageEls=painelTerminal(p);
+    var stageEl=stageEls[0];
+    var visTerm=sessoesTerminalDoProjeto(p);
     colCentro.append(h("div",{class:"pane-head"},[
       h("h2",{texto:"multi-terminal · pty real"}),
       h("div",{class:"row est-gap-8px"},[
-        h("span",{class:"muted",texto:(navigator.userAgent.indexOf("Windows")>=0?"PowerShell":"bash/sh")+" · "+TERMS.sessions.length+" aba(s)"}),
-        h("a",{class:"quiet-button est-p-2px-8px est-text-11px",href:"terminal",texto:"Tela cheia ↗"})
+        h("span",{class:"muted",texto:(navigator.userAgent.indexOf("Windows")>=0?"PowerShell":"bash/sh")+" · "+visTerm.length+" aba(s)"}),
+        h("button",{type:"button",class:"quiet-button est-p-2px-8px est-text-11px",title:"Expandir terminal deste projeto em tela cheia",texto:"⛶ Tela cheia",onclick:function(){
+          if(document.fullscreenElement){document.exitFullscreen().catch(function(){});}
+          else if(stageEl&&stageEl.requestFullscreen){stageEl.requestFullscreen().then(function(){setTimeout(ajustarTodosXterms,80);}).catch(function(){});}
+        }})
       ])
     ]));
-    painelTerminal(p).forEach(function(el){colCentro.append(el);});
+    stageEls.forEach(function(el){colCentro.append(el);});
   }else{
     var agCanal=canal==="geral"?null:agente(canal),ppCanal=papelDe(agCanal);
     colCentro.append(h("div",{class:"pane-head"},[
@@ -3792,7 +3816,7 @@ function telaProjeto(){
     hibernandoCount?h("span",{texto:"💤 "+hibernandoCount+" hibernando"}):null,
     h("span",{texto:ts.filter(function(t){return t.status!=="concluida";}).length+" tarefa(s) abertas"}),
     h("span",{class:"spacer"}),
-    h("span",{class:"status-cli-term",texto:aba==="terminal"?("multi-terminal ("+TERMS.sessions.length+")"):(canal==="geral"?"#pensador":"@"+nomeAutor(canal))})
+    h("span",{class:"status-cli-term",texto:aba==="terminal"?("multi-terminal ("+sessoesTerminalDoProjeto(p).length+")"):(canal==="geral"?(modoLlm?"#llms-cli":"#pensador"):"@"+nomeAutor(canal))})
   ]));
 }
 
