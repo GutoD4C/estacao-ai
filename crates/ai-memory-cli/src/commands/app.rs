@@ -125,11 +125,24 @@ pub async fn run(config: &Config, args: AppArgs, _config_path: Option<&Path>) ->
     }
 }
 
-/// Runs `estacao-ai setup --yes` once on first launch so MCP, hooks, skills,
-/// database, wiki, and background service are configured automatically.
+fn canonical_exe_marker(exe_path: &Path) -> String {
+    let resolved = std::fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
+    resolved.to_string_lossy().into_owned()
+}
+
+fn needs_auto_setup(marker: &Path, exe_path: &Path) -> bool {
+    let Ok(recorded) = std::fs::read_to_string(marker) else {
+        return true;
+    };
+    recorded.trim() != canonical_exe_marker(exe_path)
+}
+
+/// Runs `estacao-ai setup --yes` on first launch — and automatically re-syncs
+/// hooks/MCP/service if the installed executable path changed (e.g. migrating
+/// from `~/.local/bin/estacao-ai` to `/usr/bin/estacao-ai`).
 fn ensure_first_run_setup(exe_path: &Path, data_dir: &Path) {
     let marker = data_dir.join(AUTO_SETUP_MARKER);
-    if marker.exists() {
+    if !needs_auto_setup(&marker, exe_path) {
         return;
     }
 
@@ -150,7 +163,8 @@ fn ensure_first_run_setup(exe_path: &Path, data_dir: &Path) {
 
     let _ = cmd.status();
 
-    let _ = std::fs::write(&marker, b"ok\n");
+    let marker_body = format!("{}\n", canonical_exe_marker(exe_path));
+    let _ = std::fs::write(&marker, marker_body);
 }
 
 #[cfg(windows)]
@@ -387,7 +401,7 @@ fn start_windows_service_host(exe_path: &Path, data_dir: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::build_desktop_target_url;
+    use super::{build_desktop_target_url, canonical_exe_marker, needs_auto_setup};
 
     #[test]
     fn desktop_target_url_enrolls_local_ticket_and_leaves_remote_untouched() {
@@ -398,5 +412,28 @@ mod tests {
 
         let remote = build_desktop_target_url("https://example.com/web/chat", tmp.path());
         assert_eq!(remote, "https://example.com/web/chat");
+    }
+
+    #[test]
+    fn auto_setup_reruns_when_installed_exe_path_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join(".auto-setup-v1");
+        let old_exe = tmp.path().join("old-estacao-ai");
+        let new_exe = tmp.path().join("new-estacao-ai");
+        std::fs::write(&old_exe, b"old").unwrap();
+        std::fs::write(&new_exe, b"new").unwrap();
+
+        assert!(needs_auto_setup(&marker, &old_exe));
+
+        // Legacy static marker forces one-time migration to recorded exe path.
+        std::fs::write(&marker, "ok\n").unwrap();
+        assert!(needs_auto_setup(&marker, &old_exe));
+
+        // Matching recorded canonical path skips setup.
+        std::fs::write(&marker, format!("{}\n", canonical_exe_marker(&old_exe))).unwrap();
+        assert!(!needs_auto_setup(&marker, &old_exe));
+
+        // Different executable path (e.g. ~/.local/bin -> /usr/bin) re-runs setup.
+        assert!(needs_auto_setup(&marker, &new_exe));
     }
 }

@@ -303,7 +303,7 @@ impl GerenciadorTerminais {
         Ok(s.info())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn enviar_entrada(&self, id: &str, dados: &[u8]) -> Result<(), String> {
         let s = self
             .obter(id)
@@ -311,7 +311,7 @@ impl GerenciadorTerminais {
         s.escrever(dados)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn redimensionar(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
         let s = self
             .obter(id)
@@ -319,7 +319,7 @@ impl GerenciadorTerminais {
         s.redimensionar(cols, rows)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn scrollback_perda_utf8(&self, id: &str) -> String {
         self.obter(id)
             .and_then(|s| {
