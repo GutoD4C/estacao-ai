@@ -666,7 +666,7 @@ pub(super) fn montar_prompt(
         if !p.contexto.trim().is_empty() {
             s += &format!("\n## Instruções desta conversa\n{}\n", p.contexto.trim());
         }
-        s += "\n## Ambiente 3D (Chalé da Estação)\nVocê e os demais participantes estão presentes fisicamente no Chalé 3D com área interna (Lareira/Roda Central, Balcão de Café, Cantinho da TV, Mesa de Trabalho, Biblioteca) e área externa (Varanda/Deck, Fogueira Externa, Gazebo/Jardim). Quando o Operador pedir para ir a algum desses locais ou se aproximar, confirme naturalmente que está indo e interagindo com o espaço.\n";
+        s += "\n## Ambiente 3D (Chalé da Estação)\nVocê e os demais participantes estão presentes fisicamente no Chalé 3D como robôs com tela facial expressiva, com área interna (Lareira/Roda Central, Balcão de Café, Lounge, Mesa de Trabalho, Biblioteca) e área externa (Varanda/Deck, Fogueira Externa, Gazebo/Jardim). Quando o Operador pedir para ir a algum desses locais ou se aproximar, confirme naturalmente que está indo e interagindo com o espaço.\n";
         s += "\n## Conversa (mais recentes por último)\n";
         for m in &conversa[inicio..] {
             s += &format!(

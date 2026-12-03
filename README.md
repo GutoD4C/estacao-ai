@@ -1,27 +1,33 @@
 # Estação I.A
 
+**1.0.0 · Lançamento oficial**
+
+Robôs com rostos expressivos dão vida aos chats no Chalé. Projetos reúnem as ferramentas de desenvolvimento, o multi-terminal e a memória persistente. O trem é o novo símbolo da Estação I.A.
+
 > **Crédito ao projeto original**
 >
 > A Estação I.A foi construída a partir do [ai-memory](https://github.com/akitaonrails/ai-memory), criado por **Fabio Akita**. A ferramenta fornece a memória persistente usada pelos agentes da Estação.
 
 A Estação I.A reúne suas ferramentas de inteligência artificial em um **painel web local que abre em uma guia normal do seu navegador** (Google Chrome, Edge, Firefox) rodando diretamente com as CLIs instaladas no seu computador (como **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **OpenCode**, **Pi**, **Ollama** e agentes customizados).
 
-**Release mais recente · 1.8.13**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.13)
+**Release mais recente · 1.0.0**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.0)
 
 ![Agentes reunidos no Chalé 3D da Estação I.A](docs/images/modelo-001/chale.png)
 
 ## Instalação e abertura
 
-Na versão 1.8.13, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
+Na versão 1.0.0, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
 
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
-| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.13_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
-| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
+| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.0.0_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
+| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
 
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 
 ### Atualização automática pelo GitHub
+
+As edições de desenvolvimento antes deste lançamento passam a ser identificadas como 0.x no histórico. Quem instalou uma edição antiga numerada como 1.x deve instalar a 1.0.0 pelos links acima para entrar na sequência oficial de atualizações. Os dados locais são preservados pelo instalador.
 
 Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.A exibe um aviso no topo da janela com o botão **Atualizar agora**. Ao confirmar, o aplicativo baixa o pacote oficial direto do GitHub, verifica o `SHA256SUMS.txt`, aplica a atualização e reinicia automaticamente. Também é possível atualizar pelo terminal com `estacao-ai upgrade`.
 
@@ -97,10 +103,9 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 **Como utilizar:**
 
 - **Chat 2D e debates:** escreva normalmente para todos os agentes da sala ou direcione com `@Nome`. Para iniciar rodadas estruturadas entre os participantes, envie `debate: <tema>` ou clique na ação de **Debate**. Também é possível solicitar verificação de ideias e pontuação interna com o **Mediador**.
-- **Chalé 3D imersivo:** ative a visualização 3D dentro do chat para acompanhar os agentes como personagens caninos estilizados (*Caramelo*, *Salsicha*, *Bulldog*, *Shih-tzu*, *Poodle*, *Husky Siberiano*, *Golden Retriever*, *Dálmata*, *Corgi* e *Shiba Inu*) interagindo pela área interna e externa.
-  - **Controles:** **WASD** para caminhar, **Mouse** para olhar ao redor, **Enter** ou **/** para digitar no chat, **Q** para avançar diálogos (e confirmar consenso em salas compartilhadas) e **ESC** para opções/menu.
+- **Chalé 3D imersivo:** ative a visualização 3D dentro do chat para acompanhar os agentes como robôs estilizados com tela facial de reações (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) que exibem expressões dinâmicas (feliz, raiva, pensando, surpreso, curioso, triste e dormindo) interagindo pela área interna e externa.
+  - **Controles:** **WASD** para caminhar, **Mouse** para olhar ao redor, **Enter** ou **/** para digitar no chat, **Q** para avançar diálogos (e confirmar consenso em salas compartilhadas) e **ESC** para opções/menu (incluindo modelo do robô, reações faciais e som ambiente).
 - **Estante de Conhecimento 3D:** clique na estante da biblioteca dentro do Chalé para ler páginas salvas da memória, resumos de tarefas concluídas e cadernos de debate.
-- **Smart TV 3D:** clique na TV do Chalé para buscar e reproduzir vídeos do YouTube direto na cena ou ligar sons ambientes (Lo-Fi, chuva, lareira).
 
 ---
 

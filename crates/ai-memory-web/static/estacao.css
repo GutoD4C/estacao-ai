@@ -667,7 +667,7 @@ body.nav-collapsed .est .dc-rail-head { padding-left:88px; }
 #est .est-grid-cols-220px { grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); }
 .est-iframe-impressao { position:fixed; right:0; bottom:0; width:0; height:0; border:0; }
 
-/* ---------------- Nostr Login Gate, Contatos (npub) e Seletor de Cachorro ---------------- */
+/* ---------------- Nostr Login Gate, Contatos (npub) e Seletor de Robô ---------------- */
 .nostr-pareamento:not([hidden]) { display:grid; justify-items:center; gap:8px; text-align:center; }
 .nostr-pareamento img { width:min(100%,280px); height:auto; image-rendering:pixelated; }
 body.nostr-gated .app-sidebar,
@@ -818,7 +818,7 @@ body:has(#est[data-bloqueado]) .app-content { margin:0 !important; width:100% !i
 .est .primary-button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 6px 16px -8px rgba(0,0,0,.45); }
 .est .secondary-button:hover:not(:disabled) { transform:translateY(-1px); }
 
-/* Grade de 10 raças de cachorro no Chalé 3D */
+/* Grade de 10 modelos de robô no Chalé 3D */
 .chalet-seg.chalet-seg-5 { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
 @media (max-width:640px) { .chalet-seg.chalet-seg-5 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 

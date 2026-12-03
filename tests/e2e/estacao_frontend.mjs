@@ -1085,11 +1085,12 @@ test("presença e votação no relay: publishPresence com debounce, publishSkipV
         const subId = reqFrame[1];
 
         // publishPresence com debounce (< 1000ms é ignorado; >= 1000ms publica)
-        await client.publishPresence({ pos: { x: 1, y: 0, z: 2 }, yaw: 0.5, speed: 1, sitting: false });
+        await client.publishPresence({ pos: { x: 1, y: 0, z: 2 }, yaw: 0.5, speed: 1, sitting: false, reaction: "feliz" });
         await client.publishPresence({ pos: { x: 2, y: 0, z: 3 }, yaw: 1.0, speed: 2, sitting: false });
         let presenceFrames = socket.sent.filter((f) => f[0] === "EVENT" && f[1].kind === 20077);
         assert.equal(presenceFrames.length, 1, "segunda chamada dentro de 1s deve ser ignorada pelo debounce");
         assert.equal(verifyEvent(presenceFrames[0][1]), true);
+        assert.equal(JSON.parse(presenceFrames[0][1].content).reaction, "feliz");
         assert.deepEqual(presenceFrames[0][1].tags[0], ["d", `estacao-room:${roomId}`]);
 
         fakeNow += 1100;
@@ -1119,6 +1120,7 @@ test("presença e votação no relay: publishPresence com debounce, publishSkipV
             content: JSON.stringify({
               name: "Visitante",
               breed: "poodle",
+              reaction: "raiva",
               pos: { x: 4, y: 0.15, z: 5 },
               yaw: 0.25,
               speed: 0.5,
@@ -1211,6 +1213,7 @@ test("presença e votação no relay: publishPresence com debounce, publishSkipV
         assert.equal(presences[0].npub, peer.npub);
         assert.equal(presences[0].name, "Visitante");
         assert.equal(presences[0].breed, "poodle");
+        assert.equal(presences[0].reaction, "raiva");
         assert.equal(presences[0].sitting, true);
         assert.ok(client.getOnlineNpubs().includes(local.npub));
         assert.ok(client.getOnlineNpubs().includes(peer.npub));
@@ -1395,4 +1398,22 @@ test("estacao.js separa LLMs dos Agentes de Chat, envia X-Estacao-UI nos termina
   assert.match(cssSource, /\.est \.av\.av-claude/);
   assert.match(cssSource, /\.est \.l-quem\s*\{[^}]*box-shadow:none !important/);
   assert.match(cssSource, /\.est \.dc-msg-name\s*\{[^}]*box-shadow:none !important/);
+});
+
+test("robôs migram avatares antigos e reagem a textos em português", async () => {
+  const source = await readFile(new URL("estacao-3d-avatares.js", STATIC_DIR), "utf8");
+  const {normalizarModeloRobo, detectarEmocaoTexto} = await import(moduleURL(source));
+  const pairs = {caramelo:"atlas",salsicha:"brio",bulldog:"rex",shiitsu:"zen",poodle:"luna",
+    husky:"echo",golden:"solaris",dalmata:"nova",corgi:"volt",shiba:"cypher"};
+  for (const [old, robot] of Object.entries(pairs)) {
+    assert.equal(normalizarModeloRobo(old), robot);
+    assert.equal(normalizarModeloRobo(robot), robot);
+  }
+  assert.equal(normalizarModeloRobo("inexistente"), "atlas");
+  assert.equal(detectarEmocaoTexto("Ótimo, concluído!"), "feliz");
+  assert.equal(detectarEmocaoTexto("Discordo, isso está errado."), "raiva");
+  assert.equal(detectarEmocaoTexto("Infelizmente perdemos."), "triste");
+  assert.equal(detectarEmocaoTexto("Será que funciona?"), "curioso");
+  assert.equal(detectarEmocaoTexto("Uau, inesperado!"), "surpreso");
+  assert.equal(detectarEmocaoTexto(""), "neutro");
 });

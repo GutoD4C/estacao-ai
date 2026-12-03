@@ -260,9 +260,9 @@ pub(crate) struct NostrPerfil {
     pub pubkey_hex: String,
     #[serde(default)]
     pub apelido: String,
-    /// caramelo, salsicha, bulldog, shiitsu ou poodle
-    #[serde(default)]
-    pub raca_cachorro: String,
+    /// Modelo de robô no Chalé 3D (atlas, volt, nova, rex, luna, cypher, solaris, echo, brio ou zen)
+    #[serde(default, alias = "raca_cachorro")]
+    pub modelo_robo: String,
     #[serde(default)]
     pub relay_url: String,
     #[serde(default)]
@@ -274,8 +274,8 @@ pub(crate) struct NostrContato {
     pub npub: String,
     #[serde(default)]
     pub apelido: String,
-    #[serde(default)]
-    pub raca_cachorro: String,
+    #[serde(default, alias = "raca_cachorro")]
+    pub modelo_robo: String,
     #[serde(default)]
     pub conectado_em: i64,
 }
@@ -304,9 +304,9 @@ pub(crate) struct Agente {
     /// Conta Nostr (`npub`) dona deste agente (vazio = operador local).
     #[serde(default)]
     pub dono_npub: String,
-    /// Raça de cachorro opcional no Chalé 3D (`caramelo`, `salsicha`, `bulldog`, `shiitsu`, `poodle`).
-    #[serde(default)]
-    pub raca_cachorro: String,
+    /// Modelo de robô opcional no Chalé 3D (`atlas`, `volt`, `nova`, `rex`, `luna`, `cypher`, `solaris`, `echo`, `brio`, `zen`).
+    #[serde(default, alias = "raca_cachorro")]
+    pub modelo_robo: String,
     #[serde(default)]
     pub execucoes: u64,
     #[serde(default)]

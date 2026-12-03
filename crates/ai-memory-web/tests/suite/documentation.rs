@@ -105,21 +105,21 @@ async fn documentation_changelog_separates_unreleased_tagged_and_archived_entrie
     let (_tmp, web, api) = setup();
     let (_, _, raw) = get(&web, "/docs/changelog.md").await;
     assert!(raw.starts_with("## [Unreleased]"));
-    assert!(!raw.contains("## [1.7.0]"));
-    let (_, _, body) = get(&api, "/docs/changelog?release=1.7.0").await;
+    assert!(!raw.contains("## [0.7.0]"));
+    let (_, _, body) = get(&api, "/docs/changelog?release=0.7.0").await;
     let value: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(value["release"], "1.7.0");
+    assert_eq!(value["release"], "0.7.0");
     assert!(
         value["markdown"]
             .as_str()
             .unwrap()
-            .starts_with("## [1.7.0]")
+            .starts_with("## [0.7.0]")
     );
-    assert!(!value["markdown"].as_str().unwrap().contains("## [1.6.0]"));
-    let (_, _, html) = get(&web, "/docs/changelog?release=1.7.0").await;
-    assert!(html.contains("docs/changelog.md?release=1.7.0"));
+    assert!(!value["markdown"].as_str().unwrap().contains("## [0.6.0]"));
+    let (_, _, html) = get(&web, "/docs/changelog?release=0.7.0").await;
+    assert!(html.contains("docs/changelog.md?release=0.7.0"));
     assert!(
-        html.contains("docs/changelog?release=1.7.0#"),
+        html.contains("docs/changelog?release=0.7.0#"),
         "TOC must preserve release and web mount"
     );
     let (_, _, all) = get(&web, "/docs/changelog.md?release=all").await;

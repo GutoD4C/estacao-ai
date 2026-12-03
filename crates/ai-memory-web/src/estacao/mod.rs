@@ -19,7 +19,6 @@ mod processo;
 mod terminal;
 #[cfg(test)]
 mod testes;
-mod youtube;
 
 pub(crate) use atualizacao::{api_aplicar_atualizacao, api_atualizacao};
 pub use atualizacao::{
@@ -40,4 +39,3 @@ pub(crate) use terminal::{
     api_terminais_abrir, api_terminais_entrada, api_terminais_fechar, api_terminais_listar,
     api_terminais_redimensionar, api_terminais_renomear, api_terminais_stream, api_terminal,
 };
-pub(crate) use youtube::api_youtube;

@@ -21,8 +21,8 @@ Em **Projetos → + Novo projeto**:
 - Instale os hooks com `--project-strategy repo-root` (`estacao-ai install-hooks --agent <agente> --project-strategy repo-root --apply`) para que subpastas (`frontend`, `backend`, `docs`) e *worktrees* sejam consolidados no projeto principal.
 - Se algum projeto antigo ficou dividido ou acumulou pastas temporárias, organize com `estacao-ai merge-project`, `estacao-ai rename-project` e `estacao-ai purge-project`.
 
-## Workspace 2D de alta performance
-O ambiente de projetos é estritamente 2D (sem renderização 3D, garantindo agilidade e baixo uso de memória e CPU). A interface se organiza em:
+## Workspace de alta performance
+O ambiente de projetos foi projetado para agilidade, foco e baixo uso de memória e CPU. A interface se organiza em:
 
 - **Esquerda (Equipe & Status)**: lista os agentes do projeto, indicando seu estado ao vivo (`online`, `executando`, `ocioso` ou `hibernando/zzz` caso seu proprietário esteja offline em projetos compartilhados).
 - **Centro (Chat do Pensador e Terminais)**:

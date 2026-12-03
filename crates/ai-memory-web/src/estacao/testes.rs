@@ -1,6 +1,25 @@
 use std::collections::HashSet;
 
 #[test]
+fn robos_preservam_avatares_de_perfis_contatos_e_agentes_antigos() {
+    let antigo = serde_json::json!({
+        "nostr_perfil": {"raca_cachorro": "husky", "apelido": "Operador"},
+        "nostr_contatos": [{"npub": "contato", "raca_cachorro": "poodle"}],
+        "agentes": [{"id": "a1", "nome": "Agente", "raca_cachorro": "golden"}]
+    });
+    let estado: super::estado::Estado = serde_json::from_value(antigo).unwrap();
+    assert_eq!(estado.nostr_perfil.modelo_robo, "husky");
+    assert_eq!(estado.nostr_contatos[0].modelo_robo, "poodle");
+    assert_eq!(estado.agentes[0].modelo_robo, "golden");
+    let salvo = serde_json::to_value(&estado).unwrap();
+    assert_eq!(salvo["nostr_perfil"]["modelo_robo"], "husky");
+    assert!(salvo["nostr_perfil"].get("raca_cachorro").is_none());
+    let reaberto: super::estado::Estado = serde_json::from_value(salvo).unwrap();
+    assert_eq!(reaberto.agentes[0].id, "a1");
+    assert_eq!(reaberto.nostr_contatos[0].modelo_robo, "poodle");
+}
+
+#[test]
 fn modelo_001_le_estado_anterior_sem_perder_projetos_e_mensagens() {
     let antigo = serde_json::json!({
         "projetos": [{"id": "p1", "nome": "Projeto existente"}],
@@ -39,7 +58,6 @@ use super::processo::{
     TEMPO_MAXIMO, cli_encontrada, em_andamento, executar_comando, paradas, parar_execucoes,
 };
 use super::terminal::rodar_terminal;
-use super::youtube::extrair_resultados_youtube;
 
 #[test]
 fn abrir_libera_execucoes_e_preserva_estado_ilegivel() {
@@ -641,7 +659,7 @@ fn auto_configurar_por_grupo_separa_projetos_e_chat() {
 }
 
 #[test]
-fn pontuacao_mediador_e_youtube_parser_funcionam() {
+fn pontuacao_mediador_funciona() {
     let mut e = Estado::default();
     e.agentes.push(ag("a1", "Cético", "cetico"));
     e.agentes.push(ag("a2", "Mediador", "mediador"));
@@ -671,12 +689,6 @@ fn pontuacao_mediador_e_youtube_parser_funcionam() {
         None,
     );
     assert!(s.contains("Citar exemplos práticos"));
-
-    let html = r#"<html><script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"jfKfPfyJRdk","title":{"runs":[{"text":"lofi hip hop radio"}]},"ownerText":{"runs":[{"text":"Lofi Girl"}]},"lengthText":{"simpleText":"AO VIVO"}}}]}}]}}}}};</script></html>"#;
-    let vids = extrair_resultados_youtube(html);
-    assert_eq!(vids.len(), 1);
-    assert_eq!(vids[0].id, "jfKfPfyJRdk");
-    assert_eq!(vids[0].title, "lofi hip hop radio");
 }
 
 #[test]
