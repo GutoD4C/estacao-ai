@@ -343,6 +343,272 @@ fn substituir_binario_atomico(novo_bin: &Path, destino: &Path) -> Result<(), Str
     Ok(())
 }
 
+fn eh_residuo_versao_antiga(nome: &str) -> bool {
+    if matches!(
+        nome,
+        "estacao-ai (deleted)"
+            | "ai-memory"
+            | "ai-memory.exe"
+            | "estacao-ai-desktop"
+            | "estacao-ai-desktop.exe"
+            | ".hooks.old"
+            | ".hooks.new"
+            | ".scripts.old"
+            | ".scripts.new"
+    ) {
+        return true;
+    }
+    if nome.starts_with(".estacao-ai-update-") && nome.ends_with(".tmp") {
+        return true;
+    }
+    for prefixo in [
+        "estacao-ai.exe",
+        "estacao-ai",
+        "ai-memory.exe",
+        "ai-memory",
+        "estacao-ai-desktop.exe",
+        "estacao-ai-desktop",
+    ] {
+        if let Some(resto) = nome.strip_prefix(prefixo)
+            && (matches!(
+                resto,
+                ".old" | ".new" | ".bak" | ".tmp" | ".deleted" | " (deleted)"
+            ) || resto.starts_with(".anterior-"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Remove sobras de atualizações anteriores (`.old`, `.new`, `.anterior-*`,
+/// `(deleted)`, temporários e binários legados) em `dir`, preservando sempre
+/// `ativo` se informado.
+pub fn limpar_residuos_versoes_antigas_no_diretorio(dir: &Path, ativo: Option<&Path>) -> usize {
+    let Ok(entradas) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let ativo_nome = ativo.and_then(|p| p.file_name()).map(PathBuf::from);
+    let ativo_canon = ativo.and_then(|p| std::fs::canonicalize(p).ok());
+    let mut removidos = 0usize;
+
+    for entrada in entradas.flatten() {
+        let os_nome = entrada.file_name();
+        if ativo_nome
+            .as_ref()
+            .is_some_and(|a| a.as_os_str() == os_nome)
+        {
+            continue;
+        }
+        let nome = os_nome.to_string_lossy();
+        if !eh_residuo_versao_antiga(&nome) {
+            continue;
+        }
+        let caminho = entrada.path();
+        if let Some(ref canon) = ativo_canon
+            && std::fs::canonicalize(&caminho).ok().as_ref() == Some(canon)
+        {
+            continue;
+        }
+        let ok = if caminho.is_dir() && !caminho.is_symlink() {
+            std::fs::remove_dir_all(&caminho).is_ok()
+        } else {
+            std::fs::remove_file(&caminho).is_ok()
+        };
+        if ok {
+            removidos += 1;
+        }
+    }
+    removidos
+}
+
+/// Remove arquivos em `dir` cujo nome começa com `prefixo` e termina com
+/// `sufixo`, preservando `manter_nome` quando informado.
+pub fn limpar_arquivos_por_prefixo(
+    dir: &Path,
+    prefixo: &str,
+    sufixo: &str,
+    manter_nome: Option<&str>,
+) -> usize {
+    let Ok(entradas) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removidos = 0usize;
+    for entrada in entradas.flatten() {
+        let caminho = entrada.path();
+        if !caminho.is_file() {
+            continue;
+        }
+        let os_nome = entrada.file_name();
+        let Some(nome) = os_nome.to_str() else {
+            continue;
+        };
+        if Some(nome) == manter_nome {
+            continue;
+        }
+        if nome.starts_with(prefixo)
+            && nome.ends_with(sufixo)
+            && std::fs::remove_file(&caminho).is_ok()
+        {
+            removidos += 1;
+        }
+    }
+    removidos
+}
+
+fn mesmo_executavel(a: &Path, b_canon: &Path) -> bool {
+    std::fs::canonicalize(a).is_ok_and(|c| c == b_canon)
+}
+
+/// Remove cópias sombra antigas em diretórios do usuário (`~/.local/bin`,
+/// `~/.cargo/bin`, `~/bin`, `~/.local/lib/estacao-ai`, `%LOCALAPPDATA%\Programs\ai-memory`,
+/// etc.) que apontem para versões distintas do executável `exe_atual`.
+pub fn remover_binarios_sombra_usuario(
+    exe_atual: &Path,
+    home: &Path,
+    local_app_data: Option<&Path>,
+) -> usize {
+    let exe_canon = std::fs::canonicalize(exe_atual).unwrap_or_else(|_| exe_atual.to_path_buf());
+    let mut removidos = 0usize;
+
+    if let Some(pai) = exe_atual.parent() {
+        removidos += limpar_residuos_versoes_antigas_no_diretorio(pai, Some(exe_atual));
+    }
+
+    for rel in [".local/bin", ".local/lib/estacao-ai", ".cargo/bin", "bin"] {
+        let dir = home.join(rel);
+        removidos += limpar_residuos_versoes_antigas_no_diretorio(&dir, Some(exe_atual));
+    }
+
+    #[cfg(unix)]
+    {
+        for candidato in [
+            home.join(".cargo/bin/estacao-ai"),
+            home.join("bin/estacao-ai"),
+            home.join(".local/lib/ai-memory"),
+        ] {
+            if std::fs::symlink_metadata(&candidato).is_ok()
+                && !mesmo_executavel(&candidato, &exe_canon)
+            {
+                let ok = if candidato.is_dir() && !candidato.is_symlink() {
+                    std::fs::remove_dir_all(&candidato).is_ok()
+                } else {
+                    std::fs::remove_file(&candidato).is_ok()
+                };
+                if ok {
+                    removidos += 1;
+                }
+            }
+        }
+        let lib_exe = home.join(".local/lib/estacao-ai/estacao-ai");
+        let bin_exe = home.join(".local/bin/estacao-ai");
+        if lib_exe.exists()
+            && !mesmo_executavel(
+                &bin_exe,
+                &lib_exe.canonicalize().unwrap_or_else(|_| lib_exe.clone()),
+            )
+            && std::fs::symlink_metadata(&bin_exe).is_ok()
+            && std::fs::remove_file(&bin_exe).is_ok()
+        {
+            removidos += 1;
+            let _ = std::os::unix::fs::symlink(&lib_exe, &bin_exe);
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        for bin_dir in [home.join(".cargo/bin"), home.join(".local/bin")] {
+            let candidato = bin_dir.join("estacao-ai.exe");
+            if candidato.exists()
+                && !mesmo_executavel(&candidato, &exe_canon)
+                && std::fs::remove_file(&candidato).is_ok()
+            {
+                removidos += 1;
+            }
+        }
+    }
+
+    if let Some(lad) = local_app_data {
+        let prog_atual = lad.join("Programs/estacao-ai");
+        removidos += limpar_residuos_versoes_antigas_no_diretorio(&prog_atual, Some(exe_atual));
+        for legado in [
+            lad.join("Programs/ai-memory"),
+            lad.join("Programs/estacao-ai-desktop"),
+        ] {
+            if legado.exists()
+                && !exe_canon.starts_with(&legado)
+                && std::fs::remove_dir_all(&legado).is_ok()
+            {
+                removidos += 1;
+            }
+        }
+    }
+
+    removidos
+}
+
+#[cfg(target_os = "linux")]
+fn copiar_diretorio_limpo(origem: &Path, destino: &Path) -> Result<(), String> {
+    let pai = destino
+        .parent()
+        .ok_or_else(|| "diretório de destino sem pai".to_owned())?;
+    let nome = destino
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("dir");
+    let staging = pai.join(format!(".{nome}.new"));
+    let backup = pai.join(format!(".{nome}.old"));
+    if staging.exists() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    if backup.exists() {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+    copiar_arvore(origem, &staging)?;
+    let havia_destino = destino.exists();
+    if havia_destino {
+        std::fs::rename(destino, &backup)
+            .map_err(|e| format!("erro ao preparar troca de {}: {e}", destino.display()))?;
+    }
+    if let Err(e) = std::fs::rename(&staging, destino) {
+        if havia_destino {
+            let _ = std::fs::rename(&backup, destino);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("erro ao ativar {}: {e}", destino.display()));
+    }
+    if backup.exists() {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn copiar_arvore(origem: &Path, destino: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all(destino)
+        .map_err(|e| format!("erro ao criar {}: {e}", destino.display()))?;
+    for entrada in std::fs::read_dir(origem)
+        .map_err(|e| format!("erro ao ler {}: {e}", origem.display()))?
+        .flatten()
+    {
+        let meta = entrada
+            .metadata()
+            .map_err(|e| format!("erro ao inspecionar {}: {e}", entrada.path().display()))?;
+        let dest_item = destino.join(entrada.file_name());
+        if meta.is_dir() {
+            copiar_arvore(&entrada.path(), &dest_item)?;
+        } else if meta.is_file() {
+            std::fs::copy(entrada.path(), &dest_item)
+                .map_err(|e| format!("erro ao copiar {}: {e}", dest_item.display()))?;
+            let mode = meta.permissions().mode();
+            let _ = std::fs::set_permissions(&dest_item, std::fs::Permissions::from_mode(mode));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn nome_arquivo_seguro(nome: &str) -> Result<String, String> {
     let limpo = nome.trim();
     if limpo.is_empty()
@@ -461,14 +727,41 @@ fn aplicar_deb_linux(
     // Tenta substituir o executável atual diretamente (instalação de usuário em ~/.local/...).
     if substituir_binario_atomico(&novo_bin, &exe_atual).is_ok() {
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            for destino in [
-                home.join(".local/bin/estacao-ai"),
-                home.join(".local/lib/estacao-ai/estacao-ai"),
-            ] {
-                if destino.exists() && destino != exe_atual {
-                    let _ = substituir_binario_atomico(&novo_bin, &destino);
+            let exe_canon = std::fs::canonicalize(&exe_atual).unwrap_or_else(|_| exe_atual.clone());
+            let lib_dir = home.join(".local/lib/estacao-ai");
+            let lib_exe = lib_dir.join("estacao-ai");
+            let bin_exe = home.join(".local/bin/estacao-ai");
+
+            if lib_exe.exists() && !mesmo_executavel(&lib_exe, &exe_canon) {
+                let _ = substituir_binario_atomico(&novo_bin, &lib_exe);
+            }
+            if lib_dir.is_dir() {
+                for pasta in ["hooks", "scripts"] {
+                    let src = extrair_dir.join("usr/lib/estacao-ai").join(pasta);
+                    if src.is_dir() {
+                        let _ = copiar_diretorio_limpo(&src, &lib_dir.join(pasta));
+                    }
                 }
             }
+            if lib_exe.exists() {
+                let lib_canon = std::fs::canonicalize(&lib_exe).unwrap_or_else(|_| lib_exe.clone());
+                if !mesmo_executavel(&bin_exe, &lib_canon) {
+                    if std::fs::symlink_metadata(&bin_exe).is_ok() {
+                        let _ = std::fs::remove_file(&bin_exe);
+                    }
+                    if let Some(pai) = bin_exe.parent() {
+                        let _ = std::fs::create_dir_all(pai);
+                    }
+                    if std::os::unix::fs::symlink(&lib_exe, &bin_exe).is_err() {
+                        let _ = substituir_binario_atomico(&novo_bin, &bin_exe);
+                    }
+                }
+            } else if bin_exe.exists() && !mesmo_executavel(&bin_exe, &exe_canon) {
+                let _ = substituir_binario_atomico(&novo_bin, &bin_exe);
+            }
+            remover_binarios_sombra_usuario(&exe_atual, &home, None);
+        } else if let Some(pai) = exe_atual.parent() {
+            limpar_residuos_versoes_antigas_no_diretorio(pai, Some(&exe_atual));
         }
         // O reinício precisa sobreviver ao encerramento do runtime do servidor.
         let agendado = agendar_reinicio_linux(&exe_atual, state.wiki.data_dir());
@@ -498,6 +791,7 @@ fn aplicar_deb_linux(
         .unwrap_or_else(std::env::temp_dir);
     let salvo = destino_dir.join(&nome_seguro);
     std::fs::write(&salvo, deb_bytes).map_err(|e| format!("erro ao salvar .deb: {e}"))?;
+    limpar_arquivos_por_prefixo(&destino_dir, "estacao-ai_", ".deb", Some(&nome_seguro));
     let _ = std::process::Command::new("xdg-open").arg(&salvo).spawn();
     Ok((
         format!(
@@ -518,7 +812,9 @@ fn aplicar_exe_windows(
 ) -> Result<(String, bool, Option<String>), String> {
     let nome_seguro = nome_arquivo_seguro(nome_arquivo)?;
     let sufixo = uuid::Uuid::new_v4().simple();
-    let destino = std::env::temp_dir().join(format!("estacao-update-{sufixo}-{nome_seguro}"));
+    let temp_dir = std::env::temp_dir();
+    limpar_arquivos_por_prefixo(&temp_dir, "estacao-update-", ".exe", None);
+    let destino = temp_dir.join(format!("estacao-update-{sufixo}-{nome_seguro}"));
     std::fs::write(&destino, exe_bytes).map_err(|e| format!("erro ao gravar instalador: {e}"))?;
     std::process::Command::new(&destino)
         .spawn()
@@ -813,5 +1109,98 @@ mod tests {
         let linha = "{ path=/usr/bin/estacao-ai ; argv[]=/usr/bin/estacao-ai serve --transport http --enable-web ; ignore_errors=no }";
         assert_eq!(extrair_exec_start_path(linha), Some("/usr/bin/estacao-ai"));
         assert_eq!(extrair_exec_start_path("argv[]=/bin/true"), None);
+    }
+
+    #[test]
+    fn limpar_residuos_versoes_antigas_remove_sobras_e_preserva_ativo() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ativo = tmp.path().join("estacao-ai");
+        let anterior = tmp.path().join("estacao-ai.anterior-1907281e9489");
+        let deleted = tmp.path().join("estacao-ai (deleted)");
+        let old = tmp.path().join("estacao-ai.old");
+        let new = tmp.path().join("estacao-ai.new");
+        let legado = tmp.path().join("ai-memory");
+        let icone = tmp.path().join("estacao-ai.ico");
+        let hooks_old = tmp.path().join(".hooks.old");
+
+        for f in [&ativo, &anterior, &deleted, &old, &new, &legado, &icone] {
+            std::fs::write(f, b"x").expect("write");
+        }
+        std::fs::create_dir_all(&hooks_old).expect("mkdir");
+        std::fs::write(hooks_old.join("stale"), b"1").expect("write");
+
+        let removidos = limpar_residuos_versoes_antigas_no_diretorio(tmp.path(), Some(&ativo));
+        assert_eq!(removidos, 6);
+        assert!(ativo.exists());
+        assert!(icone.exists());
+        assert!(!anterior.exists());
+        assert!(!deleted.exists());
+        assert!(!old.exists());
+        assert!(!new.exists());
+        assert!(!legado.exists());
+        assert!(!hooks_old.exists());
+    }
+
+    #[test]
+    fn limpar_arquivos_por_prefixo_mantem_pacote_atual() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let antigo = tmp.path().join("estacao-ai_1.8.9_amd64.deb");
+        let atual = tmp.path().join("estacao-ai_1.8.10_amd64.deb");
+        let outro = tmp.path().join("notas.txt");
+        for f in [&antigo, &atual, &outro] {
+            std::fs::write(f, b"x").expect("write");
+        }
+        let n = limpar_arquivos_por_prefixo(
+            tmp.path(),
+            "estacao-ai_",
+            ".deb",
+            Some("estacao-ai_1.8.10_amd64.deb"),
+        );
+        assert_eq!(n, 1);
+        assert!(!antigo.exists());
+        assert!(atual.exists());
+        assert!(outro.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remover_binarios_sombra_usuario_limpa_duplicatas_e_recria_symlink() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let home = tmp.path();
+        let lib_dir = home.join(".local/lib/estacao-ai");
+        let local_bin = home.join(".local/bin");
+        let cargo_bin = home.join(".cargo/bin");
+        std::fs::create_dir_all(&lib_dir).expect("mkdir lib");
+        std::fs::create_dir_all(&local_bin).expect("mkdir local bin");
+        std::fs::create_dir_all(&cargo_bin).expect("mkdir cargo bin");
+
+        let lib_exe = lib_dir.join("estacao-ai");
+        let old_anterior = lib_dir.join("estacao-ai.anterior-abc");
+        let dup_local = local_bin.join("estacao-ai");
+        let deleted_local = local_bin.join("estacao-ai (deleted)");
+        let stale_cargo = cargo_bin.join("estacao-ai");
+
+        for f in [
+            &lib_exe,
+            &old_anterior,
+            &dup_local,
+            &deleted_local,
+            &stale_cargo,
+        ] {
+            std::fs::write(f, b"bin").expect("write");
+        }
+
+        let removidos = remover_binarios_sombra_usuario(&lib_exe, home, None);
+        assert!(removidos >= 4);
+        assert!(lib_exe.exists());
+        assert!(!old_anterior.exists());
+        assert!(!deleted_local.exists());
+        assert!(!stale_cargo.exists());
+        assert!(
+            std::fs::symlink_metadata(&dup_local)
+                .expect("meta")
+                .file_type()
+                .is_symlink()
+        );
     }
 }

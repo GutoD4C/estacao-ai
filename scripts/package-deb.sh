@@ -60,6 +60,8 @@ Version: ${DEB_VERSION}
 Section: devel
 Priority: optional
 Architecture: ${ARCH}
+Conflicts: ai-memory
+Replaces: ai-memory
 Depends: xdg-utils, xdg-user-dirs, ca-certificates
 Recommends: python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-ayatanaappindicator3-0.1
 Maintainer: GutoD4C <190434373+GutoD4C@users.noreply.github.com>
@@ -81,13 +83,46 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
 fi
 
-# Cria o atalho com as permissões e o diretório XDG reais de cada usuário.
+# Remove cópias antigas em espaço de usuário e atualiza o atalho de cada usuário real.
 getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
   case "$uid" in ''|*[!0-9]*) continue ;; esac
   [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$casa" ] || continue
+
+  # Encerra serviços ou processos antigos em espaço de usuário que conflitem com /usr/bin/estacao-ai.
+  if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
+    runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop ai-memory.service >/dev/null 2>&1 || true
+    unit_usuario="$casa/.config/systemd/user/estacao-ai.service"
+    if [ -e "$unit_usuario" ] || [ -L "$unit_usuario" ]; then
+      if grep -qE '/\.local/|/\.cargo/|/bin/estacao-ai' "$unit_usuario" 2>/dev/null; then
+        runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop estacao-ai.service >/dev/null 2>&1 || true
+        rm -f -- "$unit_usuario" "$casa/.config/systemd/user/default.target.wants/estacao-ai.service"
+      fi
+    fi
+    rm -f -- "$casa/.config/systemd/user/ai-memory.service" "$casa/.config/systemd/user/default.target.wants/ai-memory.service"
+    runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+
+  pkill -u "$uid" -f "/\.local/(bin|lib/estacao-ai|lib/ai-memory)|/\.cargo/bin/(estacao-ai|ai-memory)|/bin/(estacao-ai|ai-memory)" >/dev/null 2>&1 || true
+
+  # Remove binários antigos em espaço de usuário sem tocar em ~/.local/share/estacao-ai (dados do usuário).
+  for dir_bin in "$casa/.local/bin" "$casa/.cargo/bin" "$casa/bin"; do
+    rm -f -- \
+      "$dir_bin/estacao-ai" \
+      "$dir_bin/estacao-ai (deleted)" \
+      "$dir_bin/ai-memory" \
+      "$dir_bin/estacao-ai-desktop" \
+      "$dir_bin"/estacao-ai.* \
+      "$dir_bin"/ai-memory.* 2>/dev/null || true
+  done
+  rm -rf -- "$casa/.local/lib/estacao-ai" "$casa/.local/lib/ai-memory" 2>/dev/null || true
+  rm -f -- \
+    "$casa/.config/autostart/ai-memory.desktop" \
+    "$casa/.local/share/applications/ai-memory.desktop" \
+    "$casa/.local/share/applications/estacao-ai.desktop" 2>/dev/null || true
+
   runuser -u "$nome" -- env HOME="$casa" /usr/lib/estacao-ai/instalar-atalho || true
-  # Após atualizar um desktop ativo, o atalho deve encontrar o servidor novo.
-  if [ -n "${2:-}" ] && [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
+  # Após instalar ou atualizar um desktop ativo, reinicia o serviço para usar o binário novo.
+  if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
     runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user try-restart estacao-ai.service || true
   fi
 done

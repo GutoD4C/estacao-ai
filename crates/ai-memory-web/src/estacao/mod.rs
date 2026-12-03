@@ -22,6 +22,10 @@ mod testes;
 mod youtube;
 
 pub(crate) use atualizacao::{api_aplicar_atualizacao, api_atualizacao};
+pub use atualizacao::{
+    limpar_arquivos_por_prefixo, limpar_residuos_versoes_antigas_no_diretorio,
+    remover_binarios_sombra_usuario,
+};
 pub(crate) use catalogo::api_catalogo;
 pub(crate) use consumo::api_consumo;
 pub(crate) use http::{

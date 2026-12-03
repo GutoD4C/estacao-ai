@@ -31,7 +31,13 @@ pub async fn run(config: &Config, args: AppArgs, _config_path: Option<&Path>) ->
     #[cfg(windows)]
     let exe_path = ensure_windows_self_install();
     #[cfg(not(windows))]
-    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("estacao-ai"));
+    let exe_path = {
+        let current = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("estacao-ai"));
+        if let Some(dir) = current.parent() {
+            ai_memory_web::limpar_residuos_versoes_antigas_no_diretorio(dir, Some(&current));
+        }
+        current
+    };
 
     ensure_first_run_setup(&exe_path, &config.data_dir);
 
@@ -147,6 +153,63 @@ fn ensure_first_run_setup(exe_path: &Path, data_dir: &Path) {
     let _ = std::fs::write(&marker, b"ok\n");
 }
 
+#[cfg(windows)]
+fn parar_instancias_windows_antigas(data_dir: &Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let stop_file = data_dir.join("service-host.stop");
+    let state_file = data_dir.join("service-host.json");
+    if state_file.exists() {
+        let _ = std::fs::create_dir_all(data_dir);
+        let _ = std::fs::write(&stop_file, b"upgrade");
+        for _ in 0..40 {
+            if !state_file.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    let pid_atual = std::process::id();
+    let ps_kill = format!(
+        "Get-Process | Where-Object {{ $_.Id -ne {pid_atual} -and ($_.Name -eq 'estacao-ai' -or $_.Name -eq 'estacao-ai-desktop' -or $_.Name -eq 'ai-memory') }} | Stop-Process -Force -ErrorAction SilentlyContinue"
+    );
+    let _ = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &ps_kill,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
+#[cfg(windows)]
+fn copiar_executavel_substituindo_antigo(origem: &Path, destino: &Path) -> bool {
+    if std::fs::copy(origem, destino).is_ok() {
+        return true;
+    }
+    let backup = destino.with_extension("old");
+    if backup.exists() {
+        let _ = std::fs::remove_file(&backup);
+    }
+    let moveu_antigo = destino.exists() && std::fs::rename(destino, &backup).is_ok();
+    let copiou = std::fs::copy(origem, destino).is_ok();
+    if !copiou && moveu_antigo {
+        let _ = std::fs::rename(&backup, destino);
+    } else if backup.exists() {
+        let _ = std::fs::remove_file(&backup);
+    }
+    copiou
+}
+
 /// On Windows 10 & 11, if the user double-clicks the standalone `.exe` from
 /// `Downloads` or Desktop, automatically installs it into
 /// `%LOCALAPPDATA%\Programs\estacao-ai\estacao-ai.exe` and creates Desktop &
@@ -162,9 +225,12 @@ fn ensure_windows_self_install() -> PathBuf {
     };
     let install_dir = local_app_data.join("Programs").join("estacao-ai");
     let installed_exe = install_dir.join("estacao-ai.exe");
+    let mut substituido = false;
 
     if current != installed_exe && std::fs::create_dir_all(&install_dir).is_ok() {
-        let _ = std::fs::copy(&current, &installed_exe);
+        parar_instancias_windows_antigas(&local_app_data.join("estacao-ai"));
+        ai_memory_web::limpar_residuos_versoes_antigas_no_diretorio(&install_dir, None);
+        substituido = copiar_executavel_substituindo_antigo(&current, &installed_exe);
     }
 
     let target_exe = if installed_exe.exists() {
@@ -173,13 +239,32 @@ fn ensure_windows_self_install() -> PathBuf {
         current
     };
 
+    if let Some(home) = dirs::home_dir() {
+        ai_memory_web::remover_binarios_sombra_usuario(&target_exe, &home, Some(&local_app_data));
+    } else {
+        ai_memory_web::limpar_residuos_versoes_antigas_no_diretorio(
+            &install_dir,
+            Some(&target_exe),
+        );
+    }
+    ai_memory_web::limpar_arquivos_por_prefixo(
+        &std::env::temp_dir(),
+        "estacao-update-",
+        ".exe",
+        None,
+    );
+
     let shortcut_marker = install_dir.join(".shortcuts-v1");
-    if !shortcut_marker.exists() {
+    if substituido || !shortcut_marker.exists() {
         let exe_str = target_exe.display().to_string().replace('\'', "''");
         let ps_script = format!(
             "$ws = New-Object -ComObject WScript.Shell; \
              foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {{ \
                if ($dir -and (Test-Path $dir)) {{ \
+                 foreach ($legacy in @('ai-memory.lnk', 'AI Memory.lnk')) {{ \
+                   $oldLnk = Join-Path $dir $legacy; \
+                   if (Test-Path $oldLnk) {{ Remove-Item -Force -ErrorAction SilentlyContinue $oldLnk }} \
+                 }} \
                  $lnk = $ws.CreateShortcut((Join-Path $dir 'Estação-ai.lnk')); \
                  $lnk.TargetPath = '{exe_str}'; \
                  $lnk.Arguments = 'app'; \
