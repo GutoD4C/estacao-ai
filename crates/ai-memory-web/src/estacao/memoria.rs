@@ -45,6 +45,320 @@ pub(super) fn parse_escopo(escopo: &str) -> Result<(&str, &str), String> {
     Ok((ws, proj))
 }
 
+fn slug_seguro(texto: &str, max_len: usize) -> String {
+    let mut out = String::new();
+    let mut ultimo_traco = false;
+    for ch in texto.chars() {
+        let mapped = match ch {
+            'á' | 'à' | 'â' | 'ã' | 'Á' | 'À' | 'Â' | 'Ã' => 'a',
+            'é' | 'è' | 'ê' | 'É' | 'È' | 'Ê' => 'e',
+            'í' | 'ì' | 'î' | 'Í' | 'Ì' | 'Î' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'Ó' | 'Ò' | 'Ô' | 'Õ' => 'o',
+            'ú' | 'ù' | 'û' | 'Ú' | 'Ù' | 'Û' => 'u',
+            'ç' | 'Ç' => 'c',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => '-',
+        };
+        if mapped == '-' {
+            if !out.is_empty() && !ultimo_traco {
+                out.push('-');
+                ultimo_traco = true;
+            }
+        } else {
+            out.push(mapped);
+            ultimo_traco = false;
+        }
+        if out.len() >= max_len {
+            break;
+        }
+    }
+    out.trim_matches('-').to_owned()
+}
+
+fn ler_escopo_marker_pasta(pasta: &str) -> Option<(String, String)> {
+    let dir = expandir_home(pasta.trim());
+    let marker = dir.join(".estacao-ai.toml");
+    let texto = std::fs::read_to_string(marker).ok()?;
+    let mut ws = None;
+    let mut proj = None;
+    for linha in texto.lines() {
+        let l = linha.trim();
+        if let Some((k, v)) = l.split_once('=') {
+            let chave = k.trim();
+            let valor = v.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+            if chave == "workspace" && !valor.is_empty() {
+                ws = Some(valor.to_owned());
+            } else if chave == "project" && !valor.is_empty() {
+                proj = Some(valor.to_owned());
+            }
+        }
+    }
+    match (ws, proj) {
+        (Some(w), Some(p)) => Some((w, p)),
+        _ => None,
+    }
+}
+
+/// Resolve o escopo `(workspace, project)` para uma pasta de projeto:
+/// 1) `projeto.memoria` explícito;
+/// 2) `.estacao-ai.toml` dentro da pasta;
+/// 3) `default/<slug-da-pasta-ou-nome>` quando há uma pasta definida.
+pub(super) fn resolver_escopo_pasta(p: &Projeto, pasta: &str) -> Option<(String, String)> {
+    if let Ok((ws, proj)) = parse_escopo(&p.memoria) {
+        return Some((ws.to_owned(), proj.to_owned()));
+    }
+    let pasta_limpa = pasta.trim();
+    if pasta_limpa.is_empty() {
+        return None;
+    }
+    if let Some(escopo) = ler_escopo_marker_pasta(pasta_limpa) {
+        return Some(escopo);
+    }
+    let base = expandir_home(pasta_limpa)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| slug_seguro(s, 64))
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let s = slug_seguro(&p.nome, 64);
+            (!s.is_empty()).then_some(s)
+        })?;
+    Some(("default".to_owned(), base))
+}
+
+/// Extrai regras específicas do projeto emitidas pela LLM no formato:
+/// `REGRA_PROJETO: <Título curto> | <Descrição da regra>`
+pub(super) fn extrair_regras_projeto(texto: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut vistos = HashSet::new();
+    for linha in texto.lines() {
+        let mut l = linha.trim();
+        for pref in ["- ", "* ", "• "] {
+            if let Some(rest) = l.strip_prefix(pref) {
+                l = rest.trim();
+                break;
+            }
+        }
+        let Some(resto) = l
+            .strip_prefix("REGRA_PROJETO:")
+            .or_else(|| l.strip_prefix("regra_projeto:"))
+            .or_else(|| l.strip_prefix("Regra_Projeto:"))
+        else {
+            continue;
+        };
+        let conteudo = resto.trim();
+        if conteudo.is_empty() {
+            continue;
+        }
+        let (titulo, descricao) = match conteudo.split_once('|') {
+            Some((t, d)) => {
+                let t = t.trim().trim_matches('`').trim();
+                let d = d.trim();
+                if t.is_empty() || d.is_empty() {
+                    continue;
+                }
+                (t.to_owned(), d.to_owned())
+            }
+            None => {
+                let t = resumir_corpo(conteudo, 72);
+                (t, conteudo.to_owned())
+            }
+        };
+        let chave = slug_seguro(&titulo, 64);
+        if chave.is_empty() || !vistos.insert(chave) {
+            continue;
+        }
+        out.push((titulo, descricao));
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
+}
+
+/// Sempre que uma LLM acessa uma pasta de projeto, grava o registro completo da
+/// interação no `ai-memory` daquele projeto e promove qualquer regra marcada com
+/// `REGRA_PROJETO:` para `_rules/<slug>.md` (aparecendo como nó `Regra` no Grafo).
+#[allow(clippy::too_many_arguments, clippy::disallowed_methods)]
+pub(super) async fn registrar_acesso_projeto_na_memoria(
+    wiki: &ai_memory_wiki::Wiki,
+    est: &Arc<Estacao>,
+    projeto_id: &str,
+    agente: &Agente,
+    pasta: &str,
+    mensagem_id: &str,
+    objetivo: &str,
+    resposta: &str,
+) {
+    let pasta_limpa = pasta.trim();
+    if pasta_limpa.is_empty() || resposta.trim().is_empty() {
+        return;
+    }
+    let projeto_opt = {
+        let e = est.estado.lock().await;
+        e.projeto(projeto_id).cloned()
+    };
+    let Some(projeto) = projeto_opt else {
+        return;
+    };
+    if eh_conversa(&projeto) {
+        return;
+    }
+    let Some((ws, proj)) = resolver_escopo_pasta(&projeto, pasta_limpa) else {
+        return;
+    };
+
+    // Vincula automaticamente o escopo de memória ao projeto se ainda estava vazio.
+    if projeto.memoria.trim().is_empty() {
+        let escopo_novo = format!("{ws}/{proj}");
+        let pid = projeto.id.clone();
+        let _ = est
+            .mudar(move |e| {
+                if let Some(p) = e.projetos.iter_mut().find(|x| x.id == pid)
+                    && p.memoria.trim().is_empty()
+                {
+                    p.memoria = escopo_novo;
+                }
+                Ok(())
+            })
+            .await;
+    }
+
+    let Ok(ws_id) = wiki.writer().get_or_create_workspace(&ws).await else {
+        return;
+    };
+    let Ok((proj_id, _)) = wiki
+        .writer()
+        .get_or_create_project_as(ws_id, &proj, Some(pasta_limpa.to_owned()), None)
+        .await
+    else {
+        return;
+    };
+
+    let actor = ActorContext::anonymous();
+    let sessao_slug = slug_seguro(mensagem_id, 48);
+    let sessao_path_str = format!(
+        "sessions/estacao-{}.md",
+        if sessao_slug.is_empty() {
+            "execucao"
+        } else {
+            &sessao_slug
+        }
+    );
+    let Ok(sessao_path) = PagePath::new(&sessao_path_str) else {
+        return;
+    };
+
+    let regras = extrair_regras_projeto(resposta);
+    let mut requests = Vec::with_capacity(1 + regras.len());
+
+    // 1. Registro completo do acesso da LLM à pasta do projeto.
+    let mut tags_sessao = vec!["estacao-ai".to_owned(), "acesso-projeto".to_owned()];
+    if !agente.fornecedor.trim().is_empty() {
+        tags_sessao.push(agente.fornecedor.trim().to_owned());
+    }
+    let titulo_sessao = format!("Acesso {} · {}", agente.nome, resumir_corpo(objetivo, 64));
+    let mut corpo_sessao = format!(
+        "# {titulo_sessao}\n\n\
+         - **Projeto:** {}\n\
+         - **Pasta:** `{}`\n\
+         - **Agente:** {} ({})\n\n\
+         ## Pedido / Objetivo\n{}\n\n\
+         ## Resposta registrada\n{}\n",
+        projeto.nome,
+        pasta_limpa,
+        agente.nome,
+        if agente.modelo.is_empty() {
+            "padrão"
+        } else {
+            &agente.modelo
+        },
+        resumir_corpo(objetivo, 2000),
+        resposta.trim()
+    );
+    if !regras.is_empty() {
+        corpo_sessao.push_str("\n## Regras registradas no Grafo\n");
+        for (titulo, _) in &regras {
+            let rslug = slug_seguro(titulo, 64);
+            if !rslug.is_empty() {
+                corpo_sessao.push_str(&format!("- [[_rules/{rslug}]] — {titulo}\n"));
+            }
+        }
+    }
+    let fm_sessao = serde_json::json!({
+        "title": titulo_sessao,
+        "kind": "session",
+        "tier": "episodic",
+        "tags": tags_sessao,
+        "pasta": pasta_limpa,
+        "agente": agente.nome,
+    });
+    requests.push(WritePageRequest {
+        workspace_id: ws_id,
+        project_id: proj_id,
+        path: sessao_path,
+        frontmatter: fm_sessao,
+        body: corpo_sessao,
+        tier: Tier::Episodic,
+        pinned: false,
+        title: Some(titulo_sessao),
+        admission_ctx: None,
+        author_id: None,
+        evidence: Vec::new(),
+        actor: actor.clone(),
+    });
+
+    // 2. Cada regra importante identificada para o projeto vira nó `_rules/<slug>.md` no Grafo.
+    for (titulo, descricao) in regras {
+        let rslug = slug_seguro(&titulo, 64);
+        if rslug.is_empty() {
+            continue;
+        }
+        let Ok(regra_path) = PagePath::new(format!("_rules/{rslug}.md")) else {
+            continue;
+        };
+        let corpo_regra = format!(
+            "# {titulo}\n\n\
+             {descricao}\n\n\
+             ---\n\
+             - **Projeto:** {}\n\
+             - **Pasta:** `{}`\n\
+             - **Identificada por:** {}\n\
+             - **Origem:** [[{}]]\n",
+            projeto.nome,
+            pasta_limpa,
+            agente.nome,
+            sessao_path_str.trim_end_matches(".md"),
+        );
+        let fm_regra = serde_json::json!({
+            "title": titulo,
+            "kind": "rule",
+            "tier": "procedural",
+            "tags": ["estacao-ai", "regra-projeto"],
+            "pasta": pasta_limpa,
+            "agente": agente.nome,
+        });
+        requests.push(WritePageRequest {
+            workspace_id: ws_id,
+            project_id: proj_id,
+            path: regra_path,
+            frontmatter: fm_regra,
+            body: corpo_regra,
+            tier: Tier::Procedural,
+            pinned: true,
+            title: Some(titulo),
+            admission_ctx: None,
+            author_id: None,
+            evidence: Vec::new(),
+            actor: actor.clone(),
+        });
+    }
+
+    if let Err(e) = wiki.apply_batch(requests).await {
+        tracing::warn!(error = %e, escopo = %format!("{ws}/{proj}"), "Falha ao gravar acesso/regras do projeto na memória");
+    }
+}
+
 pub(super) async fn vincular_pasta(est: Arc<Estacao>, projeto_id: &str) -> Result<(), String> {
     let p = {
         let e = est.estado.lock().await;
@@ -396,9 +710,15 @@ pub(super) fn montar_prompt(
     if !p.contexto.trim().is_empty() {
         s += &format!("\n## Contexto do projeto\n{}\n", p.contexto.trim());
     }
-    if let Some((ws, proj)) = p.memoria.split_once('/') {
+    let escopo_resolvido = resolver_escopo_pasta(p, &p.pasta);
+    if let Some((ws, proj)) = escopo_resolvido {
         s += &format!(
-            "\n## Memória do projeto\nUse as ferramentas memory_* da Estação-ai com workspace=\"{ws}\" e project=\"{proj}\" para consultar decisões, regras e histórico, e registre aprendizados duráveis quando útil.\n"
+            "\n## Memória do projeto e Regras no Grafo\n\
+             - Todo acesso e trabalho feito nesta pasta de projeto é salvo automaticamente no ai-memory (workspace=\"{ws}\", project=\"{proj}\").\n\
+             - Use as ferramentas memory_* da Estação-ai com workspace=\"{ws}\" e project=\"{proj}\" para consultar decisões, regras e histórico.\n\
+             - **IMPORTANTE — Regras específicas deste projeto:** sempre que você identificar uma regra importante, convenção obrigatória, restrição técnica ou invariante específica deste projeto, registre-a como regra no Grafo de Conhecimento usando `memory_write_page` em `_rules/<slug>.md` (`kind: \"rule\"`, `tier: \"procedural\"`) E/OU inclua uma linha isolada na sua resposta no formato:\n\
+               `REGRA_PROJETO: <Título curto> | <Descrição clara da regra>`\n\
+               Cada linha `REGRA_PROJETO:` será gravada automaticamente pela Estação I.A como nó de Regra (`_rules/`) no Grafo deste projeto.\n"
         );
         if !memoria.projeto.is_empty() {
             s += "Contexto recuperado da memória:\n";

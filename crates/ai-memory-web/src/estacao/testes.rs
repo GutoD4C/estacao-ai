@@ -1065,6 +1065,92 @@ fn localizar_binario_e_codex_home_resolvem_caminhos_nativos() {
 }
 
 #[tokio::test]
+async fn acesso_pasta_projeto_grava_memoria_e_regras_no_grafo() {
+    use ai_memory_store::Store;
+    use ai_memory_wiki::Wiki;
+    use std::sync::Arc;
+
+    let regras = super::memoria::extrair_regras_projeto(
+        "Concluído.\nREGRA_PROJETO: Migrations imutáveis | Nunca editar migrations SQL já aplicadas.\n- regra_projeto: Migrations imutáveis | Duplicada ignorada.\n* REGRA_PROJETO: Sempre rodar cargo clippy antes de publicar\n",
+    );
+    assert_eq!(regras.len(), 2);
+    assert_eq!(regras[0].0, "Migrations imutáveis");
+    assert!(regras[0].1.contains("Nunca editar"));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let pasta_proj = tmp.path().join("meu-sistema-erp");
+    std::fs::create_dir_all(&pasta_proj).unwrap();
+
+    let store = Store::open(tmp.path()).unwrap();
+    let wiki = Wiki::new(tmp.path(), store.writer.clone()).unwrap();
+    let est = Arc::new(Estacao::abrir(&tmp.path().join("estacao")));
+    let agente = Agente {
+        id: "ag1".into(),
+        nome: "Desenvolvedor".into(),
+        modelo: "gpt-5.4".into(),
+        funcao: "desenvolvedor".into(),
+        fornecedor: "codex".into(),
+        comando: "codex exec -".into(),
+        ..Default::default()
+    };
+    est.mudar(|e| {
+        e.projetos.push(Projeto {
+            id: "pr1".into(),
+            nome: "Meu Sistema ERP".into(),
+            pasta: pasta_proj.display().to_string(),
+            memoria: String::new(),
+            eh_chat: false,
+            ..Default::default()
+        });
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    super::memoria::registrar_acesso_projeto_na_memoria(
+        &wiki,
+        &est,
+        "pr1",
+        &agente,
+        &pasta_proj.display().to_string(),
+        "msg42",
+        "Revisar arquitetura de autenticação",
+        "Revisão feita.\nREGRA_PROJETO: Sem segredos no repositório | Toda chave de API deve vir de variável de ambiente.\n",
+    )
+    .await;
+
+    // 1. Projeto foi vinculado automaticamente ao escopo derivado da pasta.
+    let memoria_vinculada = est.estado.lock().await.projeto("pr1").unwrap().memoria.clone();
+    assert_eq!(memoria_vinculada, "default/meu-sistema-erp");
+
+    // 2. Registro completo do acesso + página de Regra gravados no ai-memory (prontos para o Grafo).
+    let paginas: Vec<(String, String, bool)> = store
+        .reader
+        .with_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT p.path, p.tier, p.pinned \
+                 FROM pages p \
+                 JOIN projects pr ON pr.id = p.project_id \
+                 WHERE pr.name = 'meu-sistema-erp' AND p.is_latest = 1 \
+                 ORDER BY p.path",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
+            Ok(rows.filter_map(Result::ok).collect())
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        paginas.iter().any(|(path, tier, _)| path == "sessions/estacao-msg42.md" && tier == "episodic"),
+        "esperava registro de acesso em sessions/: {paginas:?}"
+    );
+    assert!(
+        paginas.iter().any(|(path, tier, pinned)| path == "_rules/sem-segredos-no-repositorio.md" && tier == "procedural" && *pinned),
+        "esperava regra gravada em _rules/ para o Grafo: {paginas:?}"
+    );
+}
+
+#[tokio::test]
 #[allow(clippy::disallowed_methods)]
 async fn memorias_exportar_inspecionar_excluir_e_importar_funcionam() {
     use ai_memory_core::{ActorContext, PagePath, Tier};

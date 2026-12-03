@@ -196,7 +196,7 @@
       var msgSide=document.getElementById("est-sidebar-update-msg");
       var infoAtual=null;
       function headersBase(isPost){
-        var h={"Accept":"application/json","X-Estacao-Sessao":"dispositivo"};
+        var h={"Accept":"application/json","X-Estacao-UI":"1","X-Estacao-Sessao":"dispositivo"};
         if(isPost){
           h["Content-Type"]="application/json";
           var csrf=cookie("ai_memory_csrf");
@@ -246,7 +246,12 @@
           btnAplicar.textContent="Atualizando…";
           statusEl.textContent="Baixando pacote oficial e verificando SHA-256 direto do GitHub…";
           req("estacao/api/atualizacao/aplicar",{method:"POST",credentials:"same-origin",headers:headersBase(true),body:"{}"})
-            .then(function(r){ return r.json().catch(function(){ return {ok:false,mensagem:"Erro HTTP "+r.status}; }); })
+            .then(function(r){
+              return r.text().then(function(t){
+                if(t){ try{ return JSON.parse(t); }catch(_){} }
+                return {ok:false,mensagem:(t&&t.trim())||("Erro HTTP "+r.status)};
+              });
+            })
             .catch(function(err){ return {ok:false,mensagem:err&&err.message?err.message:"Erro ao atualizar."}; })
             .then(function(res){
               res=res||{ok:false,mensagem:"Resposta vazia do servidor."};

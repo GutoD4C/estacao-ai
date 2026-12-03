@@ -8,6 +8,20 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.7] — 2026-12-03
+
+### Added
+
+- **Memória automática de pasta de projeto e promoção de Regras no Grafo** ([`memoria.rs`](crates/ai-memory-web/src/estacao/memoria.rs), [`execucao.rs`](crates/ai-memory-web/src/estacao/execucao.rs), [`testes.rs`](crates/ai-memory-web/src/estacao/testes.rs)):
+  - Sempre que uma LLM executa em uma pasta de projeto (não-chat), a Estação I.A vincula automaticamente o escopo de memória ao projeto e grava o registro completo da interação em `sessions/estacao-<id>.md` no `ai-memory`.
+  - Prompts de projeto passaram a instruir as LLMs a registrar regras específicas via `memory_write_page` (`_rules/<slug>.md`) e/ou `REGRA_PROJETO: <Título> | <Descrição>`, promovendo automaticamente cada regra identificada para `_rules/<slug>.md` (`tier: procedural`, `pinned: true`) como nó **Regra** no Grafo de Conhecimento.
+
+### Fixed
+
+- **Erro HTTP 403 ao aplicar atualizações pela barra global** ([`base.html`](crates/ai-memory-web/templates/base.html), [`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs)):
+  - Incluído o cabeçalho obrigatório `X-Estacao-UI: 1` nas requisições de atualização em `base.html`, preservando mensagens de erro em texto puro do servidor.
+  - Adicionado suporte opcional a `GITHUB_TOKEN`/`GH_TOKEN` na consulta de releases do GitHub e mensagem amigável quando a API retornar HTTP 403 por limite de requisições.
+
 ## [1.8.6] — 2026-12-03
 
 ### Fixed

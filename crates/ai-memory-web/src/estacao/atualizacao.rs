@@ -193,14 +193,27 @@ async fn consultar_github_release() -> Result<GithubRelease, String> {
         .build()
         .map_err(|e| format!("erro ao criar cliente HTTP: {e}"))?;
 
-    let resp = client
+    let mut req = client
         .get(&url)
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", "application/vnd.github+json");
+    if let Ok(token) = std::env::var("GITHUB_TOKEN")
+        .or_else(|_| std::env::var("GH_TOKEN"))
+        .map(|s| s.trim().to_owned())
+        && !token.is_empty()
+    {
+        req = req.bearer_auth(token);
+    }
+    let resp = req
         .send()
         .await
         .map_err(|e| format!("não foi possível consultar o GitHub: {e}"))?;
 
     if !resp.status().is_success() {
+        if resp.status() == reqwest::StatusCode::FORBIDDEN {
+            return Err(
+                "GitHub retornou HTTP 403 (limite de consultas da API atingido; aguarde alguns minutos ou use o link Ver no GitHub).".to_owned(),
+            );
+        }
         return Err(format!("GitHub retornou HTTP {}", resp.status()));
     }
 

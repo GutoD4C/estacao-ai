@@ -997,7 +997,7 @@ pub(super) async fn enviar(
         })
         .await?;
     for ex in execucoes {
-        tokio::spawn(rodar(est.clone(), ex));
+        tokio::spawn(rodar(state.wiki.clone(), est.clone(), ex));
     }
     Ok(())
 }
@@ -1073,7 +1073,7 @@ pub(super) async fn verificar_ideias(
             Ok(ex)
         })
         .await?;
-    tokio::spawn(rodar(est, ex));
+    tokio::spawn(rodar(state.wiki.clone(), est, ex));
     Ok(())
 }
 
@@ -1126,7 +1126,7 @@ pub(super) async fn avaliar_com_mediador(
             Ok(ex)
         })
         .await?;
-    tokio::spawn(rodar(est, ex));
+    tokio::spawn(rodar(state.wiki.clone(), est, ex));
     Ok(())
 }
 
@@ -1192,7 +1192,7 @@ pub(super) async fn iniciar_debate(
             Ok(ex)
         })
         .await?;
-    tokio::spawn(rodar(est, ex));
+    tokio::spawn(rodar(state.wiki.clone(), est, ex));
     Ok(())
 }
 
@@ -1275,19 +1275,20 @@ pub(super) async fn executar_tarefa(
             }))
         })
         .await?;
-    tokio::spawn(rodar(est, ex));
+    tokio::spawn(rodar(state.wiki.clone(), est, ex));
     Ok(())
 }
 
 /// `rodar` agenda as próximas falas; a caixa quebra o tipo recursivo do future.
 fn rodar_em_caixa(
+    wiki: ai_memory_wiki::Wiki,
     est: Arc<Estacao>,
     ex: Execucao,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
-    Box::pin(rodar(est, ex))
+    Box::pin(rodar(wiki, est, ex))
 }
 
-async fn rodar(est: Arc<Estacao>, ex: Execucao) {
+async fn rodar(wiki: ai_memory_wiki::Wiki, est: Arc<Estacao>, ex: Execucao) {
     let inicio = std::time::Instant::now();
     let projeto = {
         let e = est.estado.lock().await;
@@ -1305,6 +1306,12 @@ async fn rodar(est: Arc<Estacao>, ex: Execucao) {
     )
     .await;
     let uso_medido = resultado.as_ref().ok().and_then(|s| s.uso);
+    let resposta_memoria = resultado.as_ref().ok().map(|s| s.texto.clone());
+    let objetivo_memoria = ex
+        .trabalho
+        .as_ref()
+        .map(|t| t.objetivo.clone())
+        .unwrap_or_else(|| resumir_corpo(&ex.prompt, 400));
 
     let segundos = inicio.elapsed().as_secs();
     let seguintes = est
@@ -1414,7 +1421,22 @@ async fn rodar(est: Arc<Estacao>, ex: Execucao) {
             tracing::error!(%erro, "Falha ao gravar o resultado da execução");
             Vec::new()
         });
+    if let Some(resp_ok) = resposta_memoria
+        && !ex.pasta.trim().is_empty()
+    {
+        super::memoria::registrar_acesso_projeto_na_memoria(
+            &wiki,
+            &est,
+            &projeto,
+            &ex.agente,
+            &ex.pasta,
+            &ex.mensagem,
+            &objetivo_memoria,
+            &resp_ok,
+        )
+        .await;
+    }
     for prox in seguintes {
-        tokio::spawn(rodar_em_caixa(est.clone(), prox));
+        tokio::spawn(rodar_em_caixa(wiki.clone(), est.clone(), prox));
     }
 }
