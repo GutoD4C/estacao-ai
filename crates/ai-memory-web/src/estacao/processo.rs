@@ -437,11 +437,18 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
 
     let sufixos_home = [
         ".local/bin",
+        ".codex/bin",
         ".opencode/bin",
         ".pi/agent/bin",
         ".cargo/bin",
         ".bun/bin",
         ".npm-global/bin",
+        ".npm/bin",
+        ".local/share/pnpm",
+        ".pnpm-global/bin",
+        ".yarn/bin",
+        ".asdf/shims",
+        ".local/share/mise/shims",
         "scoop/shims",
         ".volta/bin",
         "AppData/Local/agy/bin",
@@ -450,6 +457,8 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
         "AppData/Local/Programs/estacao-ai",
         "AppData/Local/Programs/claude-code",
         "AppData/Local/Programs/Ollama",
+        "AppData/Local/Programs/nodejs",
+        "AppData/Local/pnpm",
         "AppData/Local/Microsoft/WinGet/Links",
         "AppData/Local/Microsoft/WindowsApps",
         "AppData/Roaming/npm",
@@ -457,6 +466,34 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
     for home in &homes {
         for rel in sufixos_home {
             push_unique(home.join(rel));
+        }
+        // Versões instaladas via nvm / fnm (muito comum para `npm i -g @openai/codex` no Linux/macOS).
+        for (base, sufixo) in [
+            (home.join(".nvm/versions/node"), "bin"),
+            (home.join(".local/share/fnm/node-versions"), "installation/bin"),
+            (home.join(".fnm/node-versions"), "installation/bin"),
+        ] {
+            if let Ok(entries) = std::fs::read_dir(&base) {
+                let mut versoes: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                versoes.sort();
+                for v in versoes.into_iter().rev() {
+                    push_unique(v.join(sufixo));
+                }
+            }
+        }
+    }
+
+    if !cfg!(windows) {
+        for sys in [
+            "/usr/local/bin",
+            "/opt/homebrew/bin",
+            "/home/linuxbrew/.linuxbrew/bin",
+        ] {
+            push_unique(PathBuf::from(sys));
         }
     }
 
@@ -470,6 +507,8 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
                 r"Programs\estacao-ai",
                 r"Programs\claude-code",
                 r"Programs\Ollama",
+                r"Programs\nodejs",
+                r"pnpm",
                 r"Microsoft\WinGet\Links",
                 r"Microsoft\WindowsApps",
             ] {
@@ -489,6 +528,9 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
         }
         if let Some(nvm) = std::env::var_os("NVM_SYMLINK").map(PathBuf::from) {
             push_unique(nvm);
+        }
+        if let Some(nvm_home) = std::env::var_os("NVM_HOME").map(PathBuf::from) {
+            push_unique(nvm_home);
         }
         if let Some(volta) = std::env::var_os("VOLTA_HOME").map(PathBuf::from) {
             push_unique(volta.join("bin"));
@@ -527,8 +569,10 @@ pub(super) fn localizar_binario(prog: &str) -> Option<PathBuf> {
         return None;
     }
     let caminho = expandir_home(prog);
+    // No Windows, prioriza executáveis nativos (.exe/.cmd/.bat) antes de arquivos sem extensão,
+    // evitando selecionar o shim POSIX `#!/bin/sh` gerado pelo npm em `%APPDATA%\npm`.
     let sufixos: &[&str] = if cfg!(windows) && caminho.extension().is_none() {
-        &["", ".exe", ".cmd", ".bat"]
+        &[".exe", ".cmd", ".bat", ""]
     } else {
         &[""]
     };

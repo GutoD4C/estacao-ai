@@ -106,7 +106,9 @@ async fn rodar_curto(prog: &str, args: &[&str]) -> Option<String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    let saida = tokio::time::timeout(Duration::from_secs(25), cmd.output())
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let saida = tokio::time::timeout(Duration::from_secs(6), cmd.output())
         .await
         .ok()?
         .ok()?;
@@ -130,28 +132,36 @@ pub(super) fn modelos_por_tab(texto: &str) -> Vec<OpcaoModelo> {
 }
 
 fn modelos_codex() -> Vec<OpcaoModelo> {
-    let Ok(b) = std::fs::read(codex_home_dir().join("models_cache.json")) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) else {
-        return Vec::new();
-    };
-    v.get("models")
-        .and_then(serde_json::Value::as_array)
-        .map(|ms| {
-            ms.iter()
-                .filter_map(|m| {
-                    let id = m.get("slug")?.as_str()?.to_owned();
-                    let nome = m
-                        .get("display_name")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or(&id)
-                        .to_owned();
-                    Some(OpcaoModelo { id, nome })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    let dir = codex_home_dir();
+    for arquivo in ["models_cache.json", "models_cache.codex_work_desktop.json"] {
+        let Ok(b) = std::fs::read(dir.join(arquivo)) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) else {
+            continue;
+        };
+        let lista: Vec<OpcaoModelo> = v
+            .get("models")
+            .and_then(serde_json::Value::as_array)
+            .map(|ms| {
+                ms.iter()
+                    .filter_map(|m| {
+                        let id = m.get("slug")?.as_str()?.to_owned();
+                        let nome = m
+                            .get("display_name")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or(&id)
+                            .to_owned();
+                        Some(OpcaoModelo { id, nome })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !lista.is_empty() {
+            return lista;
+        }
+    }
+    Vec::new()
 }
 
 pub(super) async fn montar_catalogo() -> Vec<Provedor> {

@@ -1049,6 +1049,19 @@ fn localizar_binario_e_codex_home_resolvem_caminhos_nativos() {
             .display()
     )));
     assert!(!super::processo::codex_home_dir().as_os_str().is_empty());
+    if cfg!(windows) {
+        let npm_dir = dir.path().join("npm");
+        std::fs::create_dir_all(&npm_dir).unwrap();
+        let shim_posix = npm_dir.join("codex");
+        let cmd_win = npm_dir.join("codex.cmd");
+        std::fs::write(&shim_posix, b"#!/bin/sh\necho posix\n").unwrap();
+        std::fs::write(&cmd_win, b"@echo off\r\n").unwrap();
+        assert_eq!(
+            super::processo::localizar_binario(&shim_posix.to_string_lossy()),
+            Some(cmd_win),
+            "no Windows, .cmd/.exe deve vencer o shim POSIX sem extensão gerado pelo npm"
+        );
+    }
 }
 
 #[tokio::test]

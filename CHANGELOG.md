@@ -8,6 +8,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.5] — 2026-12-02
+
+### Fixed
+
+- **Detecção do Codex CLI e catálogo de modelos** ([`processo.rs`](crates/ai-memory-web/src/estacao/processo.rs), [`catalogo.rs`](crates/ai-memory-web/src/estacao/catalogo.rs), [`testes.rs`](crates/ai-memory-web/src/estacao/testes.rs)):
+  - Priorizadas extensões nativas no Windows (`.exe`, `.cmd`, `.bat`) antes de arquivos sem extensão em `localizar_binario`, evitando selecionar o shim POSIX `#!/bin/sh` gerado pelo `npm`.
+  - Ampliado `caminho_busca()` para descobrir automaticamente instalações via **NVM** (`~/.nvm/versions/node/*/bin`), **FNM**, `pnpm`, `yarn`, `asdf`, `mise`, `~/.codex/bin`, `/usr/local/bin`, Homebrew e `NVM_HOME`/`Programs\nodejs`/`pnpm` no Windows.
+  - Reduzido o timeout de sondagem no catálogo para `6s` com `CREATE_NO_WINDOW` no Windows e adicionado fallback para `models_cache.codex_work_desktop.json` em `modelos_codex()`.
+
 ## [1.8.4] — 2026-12-02
 
 ### Added & Changed
