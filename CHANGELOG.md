@@ -8,6 +8,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.8] — 2026-12-03
+
+### Changed
+
+- **Novo visual Obsidian Glass (Ciano / Violeta / Esmeralda)** ([`base.html`](crates/ai-memory-web/templates/base.html), [`estacao.css`](crates/ai-memory-web/static/estacao.css), [`graph.html`](crates/ai-memory-web/templates/graph.html)):
+  - Paleta escura Obsidian (`#0b0c10` / `#13151d`) com acentos luminosos em ciano (`#38bdf8`), violeta (`#8b5cf6`) e esmeralda (`#10b981`), sidebar com indicador luminoso no item ativo, badge de versão em pill ciano, topbar em vidro fosco e botões primários com gradiente ciano→índigo.
+  - Avatares dos agentes com gradientes modernos, balões de chat refinados, barras de consumo de tokens em gradiente, Multi-Terminal obsidian (`#080a0f`) e Grafo de Conhecimento com canvas radial luminoso e legenda destacando **Regras** (`#f43f5e`).
+  - Removida definição duplicada de `.est-update-banner` em `estacao.css` (centralizada em `base.html`).
+
 ## [1.8.7] — 2026-12-03
 
 ### Added

@@ -34,19 +34,20 @@
 {% endif %}
 
 {% if has_estacao_nodes %}
-<div id="estacao-grafo-static-legend" class="mb-6 flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#2563eb"></span>Projetos</span>
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#d97706"></span>Chats</span>
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#10b981"></span>Agentes</span>
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#8b5cf6"></span>Concluídas</span>
-  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#0ea5e9"></span>Memória</span>
+<div id="estacao-grafo-static-legend" class="mb-6 flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700/70 bg-white/80 dark:bg-slate-900/70 px-3 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#38bdf8;box-shadow:0 0 8px rgba(56,189,248,.7)"></span>Projetos</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700/70 bg-white/80 dark:bg-slate-900/70 px-3 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#f59e0b;box-shadow:0 0 8px rgba(245,158,11,.65)"></span>Chats</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700/70 bg-white/80 dark:bg-slate-900/70 px-3 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#10b981;box-shadow:0 0 8px rgba(16,185,129,.7)"></span>Agentes</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700/70 bg-white/80 dark:bg-slate-900/70 px-3 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#8b5cf6;box-shadow:0 0 8px rgba(139,92,246,.7)"></span>Decisões / Concluídas</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-rose-300/60 dark:border-rose-500/40 bg-rose-50/70 dark:bg-rose-950/40 px-3 py-1 font-medium text-rose-700 dark:text-rose-300"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#f43f5e;box-shadow:0 0 10px rgba(244,63,94,.85)"></span>Regras</span>
+  <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700/70 bg-white/80 dark:bg-slate-900/70 px-3 py-1"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:#06b6d4;box-shadow:0 0 8px rgba(6,182,212,.7)"></span>Memória</span>
 </div>
 {% endif %}
 
 {% if svg_nodes.is_empty() %}
 <p class="text-sm text-slate-500 dark:text-slate-400">{{ i18n.label(empty_message) }}</p>
 {% else %}
-<div id="estacao-grafo-container" class="mb-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 shadow-sm">
+<div id="estacao-grafo-container" class="mb-8 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0b0c10] p-4 shadow-lg" style="background-image:radial-gradient(circle at 50% 42%, rgba(56,189,248,.075), transparent 68%)">
   <div id="estacao-grafo-neural"></div>
   <svg id="estacao-grafo-svg" viewBox="0 0 800 800" class="w-full max-w-3xl mx-auto text-slate-700 dark:text-slate-200" role="img" aria-labelledby="graph-heading" data-mode="{% if is_project %}project{% else %}global{% endif %}">
     <title id="graph-heading">{{ i18n.label(heading) }}</title>

@@ -2,7 +2,7 @@
 ; Instala e configura tudo automaticamente (MCP, hooks, skills, serviço de login,
 ; modelos locais e atalhos na Área de Trabalho / Menu Iniciar) sem precisar de comandos.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.8.7"
+  #define MyAppVersion "1.8.8"
 #endif
 
 [Setup]
