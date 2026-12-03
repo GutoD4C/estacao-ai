@@ -8,6 +8,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.11] — 2026-12-03
+
+### Fixed
+
+- **Remoção automática de versões antigas ao instalar ou atualizar** ([`package-deb.sh`](scripts/package-deb.sh), [`instalar-atalho.sh`](packaging/desktop/instalar-atalho.sh), [`installer.iss`](packaging/windows/installer.iss), [`atualizacao.rs`](crates/ai-memory-web/src/estacao/atualizacao.rs), [`app.rs`](crates/ai-memory-cli/src/commands/app.rs), [`upgrade.rs`](crates/ai-memory-cli/src/commands/upgrade.rs)):
+  - `.deb`: `DEBIAN/control` agora declara `Conflicts`/`Replaces: ai-memory` e o `postinst` encerra processos em espaço de usuário, remove cópias sombra antigas em `~/.local/bin`, `~/.cargo/bin`, `~/bin` e `~/.local/lib/estacao-ai` (sem tocar em `~/.local/share/estacao-ai`) e atualiza atalhos no desktop.
+  - Windows (`installer.iss` e `ensure_windows_self_install`): adiciona `[InstallDelete]`, encerra processos `estacao-ai`/`ai-memory`/`estacao-ai-desktop`, executa desinstaladores silenciosos de instalações legadas ou em outra pasta, limpa sobras `.old`/`.anterior-*`/`estacao-update-*.exe` e atualiza os atalhos sem bloquear na marca `.shortcuts-v1`.
+  - Atualizador in-app e `estacao-ai upgrade` / `app`: preservam symlinks de `~/.local/bin/estacao-ai` sem duplicar binário e varrem resíduos `.anterior-*`, `.old`, `.new`, `(deleted)` e pacotes `.deb` antigos mantendo apenas os dados do usuário.
+
 ## [1.8.10] — 2026-12-03
 
 ### Added

@@ -126,6 +126,15 @@ pub async fn run(config: &Config, config_path: Option<&Path>, args: UpgradeArgs)
 /// Refresh staged and generated integrations from the replacement process.
 /// This is reached only through the hidden `upgrade-refresh-hooks` command.
 pub(crate) fn refresh_after_replace(config: &Config) -> Result<()> {
+    if let Ok(exe) = resolve_current_exe() {
+        if let Some(dir) = exe.parent() {
+            ai_memory_web::limpar_residuos_versoes_antigas_no_diretorio(dir, Some(&exe));
+        }
+        if let Some(home) = dirs::home_dir() {
+            let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+            ai_memory_web::remover_binarios_sombra_usuario(&exe, &home, local_app_data.as_deref());
+        }
+    }
     refresh_staged_hooks(config)?;
     refresh_generated_integrations(config);
     Ok(())
@@ -273,6 +282,7 @@ fn apply_extracted_release(
         .context(i18n.text("cli-upgrade-executable-has-no-parent-directory"))?;
     replace_binary(i18n, extract_root, exe)?;
     maybe_refresh_sibling_hooks(i18n, extract_root, &install_dir)?;
+    ai_memory_web::limpar_residuos_versoes_antigas_no_diretorio(&install_dir, Some(exe));
     Ok(())
 }
 
@@ -2303,6 +2313,37 @@ mod tests {
         let (agents, unknown) = list_staged_agents(dir.path())?;
         assert!(agents.is_empty());
         assert!(unknown.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn apply_extracted_release_sweeps_stale_version_remnants() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let install_dir = dir.path().join("install");
+        let extract_dir = dir.path().join("extract");
+        fs::create_dir_all(&install_dir)?;
+        fs::create_dir_all(&extract_dir)?;
+
+        let exe = install_dir.join(shipped_binary_name());
+        fs::write(&exe, b"old-bin")?;
+        let stale_anterior = install_dir.join("estacao-ai.anterior-deadbeef");
+        let stale_old = install_dir.join("estacao-ai.old");
+        let stale_deleted = install_dir.join("estacao-ai (deleted)");
+        for f in [&stale_anterior, &stale_old, &stale_deleted] {
+            fs::write(f, b"stale")?;
+        }
+        fs::write(extract_dir.join(shipped_binary_name()), b"new-bin")?;
+
+        apply_extracted_release(
+            &ai_memory_core::i18n::Localizer::default(),
+            &extract_dir,
+            &exe,
+        )?;
+
+        assert_eq!(fs::read(&exe)?, b"new-bin");
+        assert!(!stale_anterior.exists());
+        assert!(!stale_old.exists());
+        assert!(!stale_deleted.exists());
         Ok(())
     }
 }

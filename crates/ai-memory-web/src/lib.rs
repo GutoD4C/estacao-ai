@@ -65,6 +65,10 @@ mod state;
 mod templates;
 mod views;
 pub use estacao::nostr::dispositivo_do_operador;
+pub use estacao::{
+    limpar_arquivos_por_prefixo, limpar_residuos_versoes_antigas_no_diretorio,
+    remover_binarios_sombra_usuario,
+};
 
 pub use html_auth::{HtmlAuthRedirectConfig, html_auth_redirect_mw, sanitize_next};
 pub use mount::{
