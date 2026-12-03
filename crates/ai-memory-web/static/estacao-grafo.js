@@ -11,7 +11,7 @@
   if (!svg || !container || !mount) return;
 
   const EPHEMERAL_KINDS = new Set(["Prompt", "Sessão", "Atividade", "Handoff"]);
-  const HUB_KINDS = new Set(["Projeto", "Chat", "Memória", "Agente"]);
+  const HUB_KINDS = new Set(["Projeto", "Chat", "Memória", "Agente", "LLM"]);
 
   function safeHref(raw) {
     if (typeof raw !== "string") return "#";
@@ -162,6 +162,7 @@
     height: 520,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     hierarchyCols: [],
+    bridgeBands: [],
   };
 
   function isNodeActiveByCategory(node) {
@@ -281,18 +282,37 @@
       }
     });
 
-    // Posiciona hubs compartilhados (Agentes) em uma ponte superior limpa
+    // Posiciona pontes compartilhadas em faixas separadas: LLMs acima e Agentes abaixo
+    state.bridgeBands = [];
     if (sharedNodes.length) {
-      const topY = -gridH / 2 - maxR - 115 * scale;
-      const spacing = Math.min(220, Math.max(120, (cols * cellW) / Math.max(2, sharedNodes.length)));
-      const span = (sharedNodes.length - 1) * spacing;
-      sharedNodes.forEach((n, i) => {
-        n.anchorX = i * spacing - span / 2;
-        n.anchorY = topY + (i % 2 === 1 ? -28 : 0);
-        n.x = n.anchorX;
-        n.y = n.anchorY;
-        n.vx = 0;
-        n.vy = 0;
+      const sharedLlms = sharedNodes.filter((n) => n.kind === "LLM");
+      const sharedAgents = sharedNodes.filter((n) => n.kind === "Agente");
+      const sharedOthers = sharedNodes.filter((n) => n.kind !== "LLM" && n.kind !== "Agente");
+      const bands = [];
+      if (sharedLlms.length) bands.push({ title: "LLMs", nodes: sharedLlms, color: "#eab308" });
+      if (sharedAgents.length) bands.push({ title: "Agentes", nodes: sharedAgents, color: "#10b981" });
+      if (sharedOthers.length) bands.push({ title: "Compartilhados", nodes: sharedOthers, color: "#94a3b8" });
+
+      const baseTopY = -gridH / 2 - maxR - 115 * scale;
+      const bandGap = 104 * scale;
+
+      bands.forEach((band, bi) => {
+        const yCenter = baseTopY - (bands.length - 1 - bi) * bandGap;
+        const spacing = Math.min(220, Math.max(125, (cols * cellW) / Math.max(2, band.nodes.length)));
+        const span = (band.nodes.length - 1) * spacing;
+        band.nodes.forEach((n, i) => {
+          n.anchorX = i * spacing - span / 2;
+          n.anchorY = yCenter + (band.nodes.length > 4 && i % 2 === 1 ? -18 : 0);
+          n.x = n.anchorX;
+          n.y = n.anchorY;
+          n.vx = 0;
+          n.vy = 0;
+        });
+        state.bridgeBands.push({
+          title: `${band.title} (${band.nodes.length})`,
+          color: band.color,
+          nodes: band.nodes,
+        });
       });
     }
 
@@ -306,9 +326,10 @@
 
   function computeHierarchyLayout() {
     const colDefs = [
-      { title: "Projetos & Memórias", match: (n) => n.kind === "Projeto" || n.kind === "Chat" || n.kind === "Memória" },
+      { title: "LLMs", match: (n) => n.kind === "LLM" },
       { title: "Agentes", match: (n) => n.kind === "Agente" },
-      { title: "Conhecimento durável", match: (n) => !n.isEphemeral && n.kind !== "Projeto" && n.kind !== "Chat" && n.kind !== "Memória" && n.kind !== "Agente" },
+      { title: "Projetos & Memórias", match: (n) => n.kind === "Projeto" || n.kind === "Chat" || n.kind === "Memória" },
+      { title: "Conhecimento durável", match: (n) => !n.isEphemeral && n.kind !== "Projeto" && n.kind !== "Chat" && n.kind !== "Memória" && n.kind !== "Agente" && n.kind !== "LLM" },
       { title: "Sessões & Atividade", match: (n) => n.isEphemeral },
     ];
 
@@ -323,6 +344,7 @@
     const colSpacing = 330;
     const totalW = (populated.length - 1) * colSpacing;
     state.hierarchyCols = [];
+    state.bridgeBands = [];
 
     populated.forEach((col, ci) => {
       const x = ci * colSpacing - totalW / 2;
@@ -354,6 +376,7 @@
       for (let i = 0; i < 36; i++) stepPhysics(0.75);
     } else {
       computeClusterLayout(state.expanded ? 1.25 : 1.05);
+      state.bridgeBands = [];
       for (let i = 0; i < 65; i++) stepPhysics(0.85);
     }
     if (fitImmediately !== false) fitView(true);
@@ -1081,6 +1104,7 @@
     // 0. Halos de agrupamento (Clusters ou Colunas Hierárquicas)
     if (state.layoutMode === "clusters" && clustersList.length >= 2) {
       drawClusterHalos(ctx, dark, focusNode);
+      drawBridgeBands(ctx, dark, focusNode);
     } else if (state.layoutMode === "hierarchy" && state.hierarchyCols.length) {
       drawHierarchyHeaders(ctx, dark);
     }
@@ -1196,7 +1220,7 @@
         if (hasSearch && matchesQuery(node)) return 5000 + node.degree;
         if (focusNode && focusNode.neighbors.has(node.idx)) return 3000 + node.degree;
         let base = node.degree * 10;
-        if (node.kind === "Agente" || node.kind === "Projeto" || node.kind === "Chat") base += 90;
+        if (node.kind === "LLM" || node.kind === "Agente" || node.kind === "Projeto" || node.kind === "Chat") base += 90;
         else if (node.kind === "Memória") base += 65;
         else if (!node.isEphemeral) base += 35;
         return base;
@@ -1362,6 +1386,66 @@
       ctx.fillStyle = dark ? "#cbd5e1" : "#334155";
       ctx.textBaseline = "middle";
       ctx.fillText(title, bx + 7, by + 10.5);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawBridgeBands(ctx, dark, focusNode) {
+    if (!state.bridgeBands.length) return;
+    ctx.save();
+    for (const band of state.bridgeBands) {
+      const vis = band.nodes.filter(isNodeVisible);
+      if (!vis.length) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const n of vis) {
+        const p = worldToScreen(n.x, n.y);
+        const r = nodeRadius(n) * Math.min(1.45, Math.max(0.65, Math.sqrt(state.zoom)));
+        minX = Math.min(minX, p.x - r);
+        maxX = Math.max(maxX, p.x + r);
+        minY = Math.min(minY, p.y - r);
+        maxY = Math.max(maxY, p.y + r);
+      }
+      const padX = 28;
+      const padY = 18;
+      const bx = minX - padX;
+      const by = minY - padY;
+      const bw = Math.max(110, maxX - minX + padX * 2);
+      const bh = maxY - minY + padY * 2;
+      if (bx + bw < -40 || bx > state.width + 40 || by + bh < -40 || by > state.height + 40) continue;
+
+      const hasFocus = focusNode && vis.some((n) => n.idx === focusNode.idx || focusNode.neighbors.has(n.idx));
+      ctx.save();
+      ctx.globalAlpha = focusNode && !hasFocus ? 0.3 : 1;
+      roundRect(ctx, bx, by, bw, bh, 18);
+      ctx.fillStyle = dark ? "rgba(15, 23, 42, 0.32)" : "rgba(248, 250, 252, 0.55)";
+      ctx.fill();
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = band.color === "#eab308"
+        ? "rgba(234, 179, 8, 0.38)"
+        : band.color === "#10b981"
+          ? "rgba(16, 185, 129, 0.38)"
+          : "rgba(148, 163, 184, 0.30)";
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = "700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif";
+      const tw = ctx.measureText(band.title).width;
+      const pillX = bx + bw / 2 - (tw + 16) / 2;
+      const pillY = by - 10;
+      roundRect(ctx, pillX, pillY, tw + 16, 18, 999);
+      ctx.fillStyle = dark ? "rgba(15, 23, 42, 0.94)" : "rgba(255, 255, 255, 0.95)";
+      ctx.fill();
+      ctx.strokeStyle = band.color === "#eab308"
+        ? "rgba(234, 179, 8, 0.55)"
+        : band.color === "#10b981"
+          ? "rgba(16, 185, 129, 0.55)"
+          : "rgba(148, 163, 184, 0.45)";
+      ctx.stroke();
+      ctx.fillStyle = dark ? "#e2e8f0" : "#1e293b";
+      ctx.textBaseline = "middle";
+      ctx.fillText(band.title, pillX + 8, pillY + 9.5);
       ctx.restore();
     }
     ctx.restore();

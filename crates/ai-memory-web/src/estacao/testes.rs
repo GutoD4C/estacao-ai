@@ -460,6 +460,66 @@ async fn terminal_nao_intercepta_cd_composto() {
 }
 
 #[cfg(unix)]
+#[tokio::test]
+async fn gerenciador_terminais_abre_multiplos_pty_persiste_estado_redimensiona_e_fecha() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().display().to_string();
+    let mgr = super::terminal::GerenciadorTerminais::new();
+
+    let t1 = mgr
+        .abrir(
+            Some("Shell Principal".into()),
+            Some("p1".into()),
+            Some(base.clone()),
+            Some(100),
+            Some(30),
+            None,
+        )
+        .unwrap();
+    let t2 = mgr
+        .abrir(
+            Some("Testes".into()),
+            Some("p1".into()),
+            Some(base),
+            Some(80),
+            Some(24),
+            None,
+        )
+        .unwrap();
+    assert_ne!(t1.id, t2.id);
+    assert_eq!(mgr.listar().len(), 2);
+
+    // Envia variável em uma linha e lê em outra: prova que o shell PTY é persistente!
+    mgr.enviar_entrada(&t1.id, b"export ESTACAO_PTY_CHECK=ok_persistido\n")
+        .unwrap();
+    mgr.enviar_entrada(&t1.id, b"printf '%s\\n' \"$ESTACAO_PTY_CHECK\"\n")
+        .unwrap();
+    mgr.redimensionar(&t1.id, 132, 42).unwrap();
+    let t1_renomeado = mgr.renomear(&t1.id, "Build Rust").unwrap();
+    assert_eq!(t1_renomeado.nome, "Build Rust");
+    assert_eq!(t1_renomeado.cols, 132);
+    assert_eq!(t1_renomeado.rows, 42);
+
+    let mut achou = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if mgr.scrollback_perda_utf8(&t1.id).contains("ok_persistido") {
+            achou = true;
+            break;
+        }
+    }
+    assert!(
+        achou,
+        "scrollback PTY: {}",
+        mgr.scrollback_perda_utf8(&t1.id)
+    );
+
+    mgr.fechar(&t1.id).unwrap();
+    mgr.fechar(&t2.id).unwrap();
+    assert!(mgr.listar().is_empty());
+}
+
+#[cfg(unix)]
 #[test]
 fn cli_encontrada_resolve_path_e_caminho() {
     assert!(cli_encontrada("sh -c 'echo'"));

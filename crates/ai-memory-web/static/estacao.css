@@ -744,7 +744,12 @@ body.nostr-gated .app-content {
 .est .task-res-details summary { cursor:pointer; color:#93c5fd; font-weight:600; user-select:none; }
 .est .task-res-pre { margin:6px 0 0; padding:8px; border-radius:6px; background:#090d12; border:1px solid #21262d; color:#cbd5e1; font-size:11px; line-height:1.45; white-space:pre-wrap; word-break:break-word; max-height:180px; overflow-y:auto; }
 
-/* ---------------- Multi-Terminal Obsidian ---------------- */
+/* ---------------- Multi-Terminal Obsidian (PTY + xterm.js) ---------------- */
+.est .est-term-page { flex:1; min-height:0; display:flex; flex-direction:column; background:#07090f; }
+.est .est-term-page-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 16px; border-bottom:1px solid var(--dash-line); background:var(--dash-surface); flex-shrink:0; }
+body.nav-collapsed .est .est-term-page-head { padding-left:96px; }
+.est .est-term-page-head h1 { font-size:17px; margin:0; }
+.est .herdr-term-stage { flex:1; min-height:0; display:flex; flex-direction:column; background:#07090f; }
 .est .herdr-tabs { display:flex; align-items:center; gap:5px; padding:7px 9px; border-bottom:1px solid var(--dash-line); background:#0a0c12; overflow-x:auto; flex-shrink:0; }
 .est .herdr-tab { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:7px; border:1px solid rgba(148,163,184,.14); background:#12151f; color:#94a3b8; font-size:11.5px; font-weight:600; cursor:pointer; user-select:none; white-space:nowrap; transition:border-color .14s,color .14s,background .14s; }
 .est .herdr-tab:hover { color:#f1f5f9; border-color:rgba(56,189,248,.35); }
@@ -752,14 +757,21 @@ body.nostr-gated .app-content {
 .est .herdr-tab-close { border:none; background:transparent; color:#7d8590; font-size:10px; padding:0 2px; cursor:pointer; }
 .est .herdr-tab-close:hover { color:#fb7185; }
 .est .herdr-tab-add, .est .herdr-tab-split { margin-left:4px; padding:4px 9px; border-radius:7px; border:1px solid rgba(148,163,184,.18); background:#151823; color:#e2e8f0; font-size:11px; font-weight:600; cursor:pointer; white-space:nowrap; }
-.est .herdr-tab-split { margin-left:auto; }
+.est .herdr-tab-add:hover, .est .herdr-tab-split:hover { border-color:rgba(56,189,248,.45); color:#ffffff; }
+.est .herdr-tab-split-first { margin-left:auto; }
 .est .herdr-tab-split.active { border-color:rgba(56,189,248,.45); color:#38bdf8; background:rgba(56,189,248,.12); }
 .est .herdr-single-grid { flex:1; min-height:0; display:flex; flex-direction:column; }
 .est .herdr-split-grid { flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:1px; background:rgba(148,163,184,.14); }
-.est .herdr-term-pane { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; background:#080a0f; }
-.est .herdr-term-pane.active { box-shadow:inset 0 0 0 1px rgba(56,189,248,.4); }
+.est .herdr-quad-grid { flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:1px; background:rgba(148,163,184,.14); }
+.est .herdr-term-pane { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; background:#07090f; overflow:hidden; }
+.est .herdr-term-pane.active { box-shadow:inset 0 0 0 1px rgba(56,189,248,.45); }
 .est .herdr-term-badge { font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px; background:rgba(16,185,129,.14); color:#34d399; border:1px solid rgba(16,185,129,.4); flex-shrink:0; }
-@media (max-width:980px) { .est .herdr-split-grid { grid-template-columns:1fr; } }
+.est .herdr-xterm-host { flex:1; min-height:180px; min-width:0; padding:6px 8px; overflow:hidden; background:#07090f; }
+.est .herdr-xterm-host .xterm { height:100%; }
+.est .chain-banner { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 14px; margin:8px 0 16px; border-radius:11px; border:1px solid rgba(234,179,8,.28); background:linear-gradient(90deg, rgba(234,179,8,.08), rgba(16,185,129,.06)); font-size:12.5px; color:var(--dash-text); }
+.est .pill.llm { color:#b45309; border-color:rgba(234,179,8,.42); background:rgba(234,179,8,.14); }
+.dark .est .pill.llm { color:#fde047; }
+@media (max-width:980px) { .est .herdr-split-grid, .est .herdr-quad-grid { grid-template-columns:1fr; } }
 
 body:has(#est[data-bloqueado]) :is(.app-sidebar,.app-topbar,.sidebar-float-open,.app-footer) { display:none !important; }
 body:has(#est[data-bloqueado]) .app-content { margin:0 !important; width:100% !important; }

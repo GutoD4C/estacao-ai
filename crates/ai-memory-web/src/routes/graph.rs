@@ -197,6 +197,35 @@ fn should_skip_noise_scope(
             && scope.observation_count == 0)
 }
 
+fn is_direct_llm(ag: &crate::estacao::estado::Agente) -> bool {
+    let funcao = ag.funcao.trim();
+    let papel = ag.papel.trim();
+    funcao.is_empty() && (papel.is_empty() || papel.eq_ignore_ascii_case("Assistente Geral"))
+}
+
+fn canonical_llm_provider(fornecedor: &str, label: &str) -> String {
+    let f = fornecedor.trim().to_ascii_lowercase();
+    if !f.is_empty() {
+        return match f.as_str() {
+            "antigravity" | "antigravity-cli" | "agy" => "antigravity".to_owned(),
+            "gemini" | "gemini-cli" => "gemini".to_owned(),
+            "claude" | "claude-code" => "claude".to_owned(),
+            other => other.to_owned(),
+        };
+    }
+    let l = label.trim().to_ascii_lowercase();
+    match l.as_str() {
+        "claude code" | "claude" => "claude".to_owned(),
+        "codex" => "codex".to_owned(),
+        "antigravity" | "antigravity cli" => "antigravity".to_owned(),
+        "opencode" => "opencode".to_owned(),
+        "gemini cli" | "gemini" => "gemini".to_owned(),
+        "pi" => "pi".to_owned(),
+        "ollama" | "ollama (local)" => "ollama".to_owned(),
+        _ => l,
+    }
+}
+
 async fn build_estacao_graph(
     state: &WebState,
     _viewer: Option<ai_memory_core::UserId>,
@@ -229,6 +258,9 @@ async fn build_estacao_graph(
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut raw_edges: Vec<(usize, usize)> = Vec::new();
     let mut linked_scopes: BTreeSet<String> = BTreeSet::new();
+    let mut ag_id_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+    let mut llm_by_provider: BTreeMap<String, usize> = BTreeMap::new();
+    let mut pending_agent_llm_links: Vec<(usize, String)> = Vec::new();
 
     {
         let est = estacao(state);
@@ -244,20 +276,60 @@ async fn build_estacao_graph(
             };
             projeto_group_by_id.insert(p.id.clone(), grp);
         }
-        for ag in e.agentes.iter().take(16) {
-            add_node(
+        // 1. LLMs / CLIs diretas (sem papel especializado)
+        for ag in e.agentes.iter().filter(|ag| is_direct_llm(ag)).take(12) {
+            let prov_key = canonical_llm_provider(&ag.fornecedor, &ag.nome);
+            let model_info = if ag.modelo.trim().is_empty() {
+                ag.fornecedor.as_str()
+            } else {
+                ag.modelo.as_str()
+            };
+            let idx = add_node(
+                &mut raw_nodes,
+                &mut index,
+                format!("llm:{prov_key}"),
+                RawNode {
+                    label: ag.nome.clone(),
+                    tooltip: format!("LLM / CLI: {} ({model_info})", ag.nome),
+                    href: "modelos".into(),
+                    color: "#eab308",
+                    kind: "LLM",
+                    group: String::new(),
+                },
+            );
+            ag_id_to_idx.insert(ag.id.clone(), idx);
+            llm_by_provider.entry(prov_key).or_insert(idx);
+        }
+        // 2. Agentes com papel / especialidade definidos
+        for ag in e.agentes.iter().filter(|ag| !is_direct_llm(ag)).take(18) {
+            let role_desc = if !ag.papel.trim().is_empty() {
+                ag.papel.trim()
+            } else {
+                ag.funcao.trim()
+            };
+            let model_info = if ag.modelo.trim().is_empty() {
+                ag.fornecedor.as_str()
+            } else {
+                ag.modelo.as_str()
+            };
+            let idx = add_node(
                 &mut raw_nodes,
                 &mut index,
                 format!("ag:{}", ag.id),
                 RawNode {
                     label: ag.nome.clone(),
-                    tooltip: format!("Agente: {} ({})", ag.nome, ag.modelo),
+                    tooltip: format!("Agente ({role_desc}): {} ({model_info})", ag.nome),
                     href: "modelos".into(),
                     color: "#10b981",
                     kind: "Agente",
                     group: String::new(),
                 },
             );
+            ag_id_to_idx.insert(ag.id.clone(), idx);
+            if !ag.fornecedor.trim().is_empty() {
+                pending_agent_llm_links
+                    .push((idx, canonical_llm_provider(&ag.fornecedor, &ag.nome)));
+            }
         }
         for p in e.projetos.iter().take(14) {
             let is_chat = eh_conversa(p);
@@ -283,8 +355,13 @@ async fn build_estacao_graph(
                 },
             );
             for ag_id in &p.agentes {
-                if let Some(&ag_idx) = index.get(&format!("ag:{ag_id}")) {
+                if let Some(&ag_idx) = ag_id_to_idx.get(ag_id) {
                     raw_edges.push((p_idx, ag_idx));
+                }
+            }
+            if p.modo_llm_direto && p.agentes.is_empty() {
+                for &llm_idx in llm_by_provider.values() {
+                    raw_edges.push((p_idx, llm_idx));
                 }
             }
             if !p.memoria.trim().is_empty()
@@ -333,7 +410,7 @@ async fn build_estacao_graph(
                 raw_edges.push((p_idx, t_idx));
             }
             if let Some(ag_id) = &t.agente
-                && let Some(&ag_idx) = index.get(&format!("ag:{ag_id}"))
+                && let Some(&ag_idx) = ag_id_to_idx.get(ag_id)
             {
                 raw_edges.push((ag_idx, t_idx));
             }
@@ -392,20 +469,39 @@ async fn build_estacao_graph(
         );
 
         for ag in &scope.agentes {
-            let ag_idx = add_node(
-                &mut raw_nodes,
-                &mut index,
-                format!("agext:{}", ag.to_lowercase()),
-                RawNode {
-                    label: ag.clone(),
-                    tooltip: format!("Agente na máquina: {ag}"),
-                    href: project_href(&scope.workspace, &scope.project),
-                    color: "#10b981",
-                    kind: "Agente",
-                    group: String::new(),
-                },
-            );
-            raw_edges.push((scope_idx, ag_idx));
+            if ag.eq_ignore_ascii_case("Agente") {
+                let ag_idx = add_node(
+                    &mut raw_nodes,
+                    &mut index,
+                    "agext:agente".into(),
+                    RawNode {
+                        label: ag.clone(),
+                        tooltip: format!("Agente na máquina: {ag}"),
+                        href: project_href(&scope.workspace, &scope.project),
+                        color: "#10b981",
+                        kind: "Agente",
+                        group: String::new(),
+                    },
+                );
+                raw_edges.push((scope_idx, ag_idx));
+            } else {
+                let prov_key = canonical_llm_provider("", ag);
+                let llm_idx = add_node(
+                    &mut raw_nodes,
+                    &mut index,
+                    format!("llm:{prov_key}"),
+                    RawNode {
+                        label: ag.clone(),
+                        tooltip: format!("LLM / CLI na máquina: {ag}"),
+                        href: project_href(&scope.workspace, &scope.project),
+                        color: "#eab308",
+                        kind: "LLM",
+                        group: String::new(),
+                    },
+                );
+                llm_by_provider.entry(prov_key).or_insert(llm_idx);
+                raw_edges.push((scope_idx, llm_idx));
+            }
         }
 
         let mut durable_added = 0usize;
@@ -519,6 +615,12 @@ async fn build_estacao_graph(
                 },
             );
             raw_edges.push((scope_idx, s_idx));
+        }
+    }
+
+    for (ag_idx, prov_key) in pending_agent_llm_links {
+        if let Some(&llm_idx) = llm_by_provider.get(&prov_key) {
+            raw_edges.push((ag_idx, llm_idx));
         }
     }
 
@@ -720,13 +822,29 @@ fn build_project_scope_graph(
     for ag in agentes {
         let idx = nodes.len();
         agent_index.insert(ag.to_lowercase(), idx);
+        let is_generic = ag.eq_ignore_ascii_case("Agente");
+        let (kind, color, group, tooltip) = if is_generic {
+            (
+                "Agente",
+                "#10b981",
+                "Agentes",
+                format!("Agente na máquina: {ag}"),
+            )
+        } else {
+            (
+                "LLM",
+                "#eab308",
+                "LLMs",
+                format!("LLM / CLI na máquina: {ag}"),
+            )
+        };
         nodes.push(LocalNode {
             href: format!("{proj_href}?tab=sessions"),
-            tooltip: format!("Agente na máquina: {ag}"),
+            tooltip,
             label: ag.clone(),
-            color: "#10b981",
-            kind: "Agente",
-            group: "Núcleo",
+            color,
+            kind,
+            group,
         });
         raw_edges.push((hub_idx, idx));
     }
@@ -1094,5 +1212,66 @@ mod tests {
             &make_scope("portaria", vec!["concepts/c1.md"], 20),
             &linked
         ));
+    }
+
+    #[test]
+    fn direct_llm_and_agent_roles_are_separated_cleanly() {
+        use crate::estacao::estado::Agente;
+
+        let llm_cli = Agente {
+            id: "ag1".into(),
+            nome: "Codex".into(),
+            papel: "Assistente Geral".into(),
+            funcao: String::new(),
+            fornecedor: "codex".into(),
+            ..Agente::default()
+        };
+        let team_agent = Agente {
+            id: "ag2".into(),
+            nome: "Pensador".into(),
+            papel: String::new(),
+            funcao: "pensador".into(),
+            fornecedor: "claude".into(),
+            ..Agente::default()
+        };
+        let custom_agent = Agente {
+            id: "ag3".into(),
+            nome: "Auditor Rust".into(),
+            papel: "Especialista em Segurança".into(),
+            funcao: String::new(),
+            fornecedor: "claude".into(),
+            ..Agente::default()
+        };
+
+        assert!(is_direct_llm(&llm_cli));
+        assert!(!is_direct_llm(&team_agent));
+        assert!(!is_direct_llm(&custom_agent));
+        assert_eq!(
+            canonical_llm_provider("antigravity-cli", "Antigravity"),
+            "antigravity"
+        );
+        assert_eq!(canonical_llm_provider("", "Antigravity CLI"), "antigravity");
+        assert_eq!(canonical_llm_provider("", "Claude Code"), "claude");
+
+        let empty_graph = LinkGraph {
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            truncated: false,
+        };
+        let (nodes, _, _) = build_project_scope_graph(
+            "default",
+            "app",
+            &empty_graph,
+            &["Codex".into(), "Agente".into()],
+            &[],
+            &[],
+            &[],
+        );
+        let codex_node = nodes.iter().find(|n| n.label == "Codex").unwrap();
+        let generic_node = nodes.iter().find(|n| n.label == "Agente").unwrap();
+        assert_eq!(codex_node.kind, "LLM");
+        assert_eq!(codex_node.group, "LLMs");
+        assert_eq!(generic_node.kind, "Agente");
+        assert_eq!(generic_node.group, "Agentes");
     }
 }

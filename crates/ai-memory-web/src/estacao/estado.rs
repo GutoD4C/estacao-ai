@@ -617,6 +617,7 @@ impl Estado {
 pub(crate) struct Estacao {
     dir: PathBuf,
     pub(crate) estado: Mutex<Estado>,
+    pub(crate) terminais: Arc<super::terminal::GerenciadorTerminais>,
 }
 
 impl Estacao {
@@ -639,6 +640,7 @@ impl Estacao {
         Self {
             dir,
             estado: Mutex::new(estado),
+            terminais: Arc::new(super::terminal::GerenciadorTerminais::new()),
         }
     }
 

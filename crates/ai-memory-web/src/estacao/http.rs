@@ -74,13 +74,19 @@ pub(crate) async fn pagina_projeto(
 pub(crate) async fn pagina_agentes(
     axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
 ) -> Response {
-    pagina(i18n, "agentes", "Modelos de IA", String::new())
+    pagina(i18n, "agentes", "LLMs & Agentes", String::new())
 }
 
 pub(crate) async fn pagina_consumo(
     axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
 ) -> Response {
     pagina(i18n, "consumo", "Consumo e uso", String::new())
+}
+
+pub(crate) async fn pagina_terminal(
+    axum::Extension(i18n): axum::Extension<ai_memory_core::i18n::Localizer>,
+) -> Response {
+    pagina(i18n, "terminal", "Terminal", String::new())
 }
 
 // ---------------------------------------------------------------- leitura
