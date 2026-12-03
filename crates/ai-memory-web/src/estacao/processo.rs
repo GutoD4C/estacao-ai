@@ -408,9 +408,10 @@ pub(super) async fn executar_comando(
     }
 }
 
-/// PATH do serviço mais as pastas onde as CLIs de IA costumam ficar
-/// (no Linux/systemd e no Windows nativo).
-pub(super) fn caminho_busca() -> std::ffi::OsString {
+/// Lista ordenada de diretórios onde as CLIs de IA costumam ficar
+/// (no Linux/systemd, macOS e Windows nativo), sem risco de ser zerada por
+/// entradas malformadas (ex.: aspas) no `PATH` do sistema.
+fn caminho_busca_lista() -> Vec<PathBuf> {
     let mut pastas: Vec<PathBuf> = Vec::new();
     let mut push_unique = |p: PathBuf| {
         if !p.as_os_str().is_empty() && !pastas.contains(&p) {
@@ -467,8 +468,9 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
         for rel in sufixos_home {
             push_unique(home.join(rel));
         }
-        // Versões instaladas via nvm / fnm (muito comum para `npm i -g @openai/codex` no Linux/macOS).
+        // Versões instaladas via nvm, fnm e Codex standalone (~/.codex/packages/standalone/releases/*/bin).
         for (base, sufixo) in [
+            (home.join(".codex/packages/standalone/releases"), "bin"),
             (home.join(".nvm/versions/node"), "bin"),
             (home.join(".local/share/fnm/node-versions"), "installation/bin"),
             (home.join(".fnm/node-versions"), "installation/bin"),
@@ -498,7 +500,10 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
     }
 
     if cfg!(windows) {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| Some(dirs_home().join(r"AppData\Local")))
+        {
             for rel in [
                 r"Programs\OpenAI\Codex\bin",
                 r"Programs\OpenAI\Codex\resources\bin",
@@ -515,7 +520,10 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
                 push_unique(local.join(rel));
             }
         }
-        if let Some(roaming) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        if let Some(roaming) = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| Some(dirs_home().join(r"AppData\Roaming")))
+        {
             push_unique(roaming.join("npm"));
         }
         for key in ["ProgramFiles", "ProgramFiles(x86)"] {
@@ -544,7 +552,22 @@ pub(super) fn caminho_busca() -> std::ffi::OsString {
             push_unique(p);
         }
     }
-    std::env::join_paths(pastas).unwrap_or_default()
+    pastas
+}
+
+/// PATH do serviço mais as pastas onde as CLIs de IA costumam ficar
+/// (no Linux/systemd e no Windows nativo).
+pub(super) fn caminho_busca() -> std::ffi::OsString {
+    let pastas = caminho_busca_lista();
+    std::env::join_paths(&pastas).unwrap_or_else(|_| {
+        // Filtra apenas entradas individuais inválidas (ex.: contendo aspas no Windows)
+        // em vez de descartar toda a lista de busca.
+        let validas: Vec<PathBuf> = pastas
+            .into_iter()
+            .filter(|p| std::env::join_paths([p]).is_ok())
+            .collect();
+        std::env::join_paths(validas).unwrap_or_default()
+    })
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -594,7 +617,9 @@ pub(super) fn localizar_binario(prog: &str) -> Option<PathBuf> {
     if caminho.components().count() > 1 {
         return testar(&caminho);
     }
-    std::env::split_paths(&caminho_busca()).find_map(|d| testar(&d.join(&caminho)))
+    caminho_busca_lista()
+        .into_iter()
+        .find_map(|d| testar(&d.join(&caminho)))
 }
 
 /// A primeira palavra do comando existe no PATH (ou é um caminho executável)?

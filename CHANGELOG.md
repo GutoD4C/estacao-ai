@@ -8,6 +8,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.8.6] — 2026-12-03
+
+### Fixed
+
+- **Detecção resiliente de CLIs (`codex`, `claude`, etc.) com `PATH` contendo aspas e Codex standalone** ([`processo.rs`](crates/ai-memory-web/src/estacao/processo.rs)):
+  - `localizar_binario()` agora consulta diretamente `caminho_busca_lista()` em vez de depender de `std::env::join_paths(...).unwrap_or_default()`, impedindo que uma entrada malformada no `PATH` herdado do Windows zere toda a busca e marque CLIs instaladas como **CLI ausente**.
+  - `caminho_busca()` filtra apenas entradas inválidas individualmente e inclui também a varredura automática de `~/.codex/packages/standalone/releases/*/bin`.
+
 ## [1.8.5] — 2026-12-02
 
 ### Fixed
