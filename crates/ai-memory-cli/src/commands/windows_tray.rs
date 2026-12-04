@@ -750,13 +750,22 @@ signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
 Gtk.main()
 "###;
 
-/// Garante o arquivo PNG do ícone dentro de `data_dir` para uso na bandeja Linux.
+/// Garante o arquivo PNG do ícone atualizado dentro de `data_dir` para uso na bandeja Linux
+/// e sincroniza eventual cópia legada em `~/.local/share/icons/hicolor/256x256/apps/estacao-ai.png`.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn ensure_tray_icon_png(data_dir: &Path) -> PathBuf {
     let icon_path = data_dir.join("estacao-ai.png");
-    if !icon_path.is_file() {
+    if std::fs::read(&icon_path).ok().as_deref() != Some(LOGO_PNG) {
         let _ = std::fs::create_dir_all(data_dir);
         let _ = std::fs::write(&icon_path, LOGO_PNG);
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(home) = std::env::var("HOME") {
+        let user_icon =
+            PathBuf::from(home).join(".local/share/icons/hicolor/256x256/apps/estacao-ai.png");
+        if user_icon.is_file() && std::fs::read(&user_icon).ok().as_deref() != Some(LOGO_PNG) {
+            let _ = std::fs::write(&user_icon, LOGO_PNG);
+        }
     }
     icon_path
 }
