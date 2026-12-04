@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag da release para anexar o instalador Windows (ex.: estacao-1.7.0)'
+        description: 'Tag da release para anexar o instalador Windows (ex.: estacao-1.0.0)'
         required: false
         default: ''
 

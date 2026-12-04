@@ -1042,21 +1042,21 @@ mod tests {
 
     #[test]
     fn normalizar_e_comparar_versoes_funciona() {
-        assert_eq!(normalizar_versao("1.5.0"), Some((1, 5, 0)));
-        assert_eq!(normalizar_versao("estacao-1.6.0"), Some((1, 6, 0)));
+        assert_eq!(normalizar_versao("1.0.0"), Some((1, 0, 0)));
+        assert_eq!(normalizar_versao("estacao-1.1.0"), Some((1, 1, 0)));
         assert_eq!(normalizar_versao("v2.0.1-rc1"), Some((2, 0, 1)));
-        assert!(ha_atualizacao("1.5.0", "estacao-1.5.1"));
-        assert!(ha_atualizacao("1.5.0", "estacao-1.6.0"));
-        assert!(!ha_atualizacao("1.5.0", "estacao-1.5.0"));
-        assert!(!ha_atualizacao("1.5.0", "estacao-1.4.9"));
+        assert!(ha_atualizacao("1.0.0", "estacao-1.0.1"));
+        assert!(ha_atualizacao("1.0.0", "estacao-1.1.0"));
+        assert!(!ha_atualizacao("1.0.0", "estacao-1.0.0"));
+        assert!(!ha_atualizacao("1.0.0", "estacao-0.9.9"));
     }
 
     #[test]
     fn extrair_sha256_esperado_le_formato_sha256sum() {
         let hash = "38c8a735f30a9569ae9e2f45035a4d5c8848ad7ef3842b7a4dcabcfa5ccee162";
-        let txt = format!("{hash}  estacao-ai_1.5.0_amd64.deb\n");
+        let txt = format!("{hash}  estacao-ai_1.0.0_amd64.deb\n");
         assert_eq!(
-            extrair_sha256_esperado(&txt, "estacao-ai_1.5.0_amd64.deb").as_deref(),
+            extrair_sha256_esperado(&txt, "estacao-ai_1.0.0_amd64.deb").as_deref(),
             Some(hash)
         );
         assert_eq!(extrair_sha256_esperado(&txt, "outro.deb"), None);
@@ -1070,8 +1070,8 @@ mod tests {
                 browser_download_url: "https://github.com/a/b/SHA256SUMS.txt".into(),
             },
             GithubAsset {
-                name: "estacao-ai_1.6.0_amd64.deb".into(),
-                browser_download_url: "https://github.com/a/b/estacao-ai_1.6.0_amd64.deb".into(),
+                name: "estacao-ai_1.0.0_amd64.deb".into(),
+                browser_download_url: "https://github.com/a/b/estacao-ai_1.0.0_amd64.deb".into(),
             },
             GithubAsset {
                 name: "Estacao-ai-Setup-win10-11-x64.exe".into(),
@@ -1081,7 +1081,7 @@ mod tests {
         ];
         assert_eq!(
             escolher_asset(&assets, "linux", "x86_64").map(|a| a.name.as_str()),
-            Some("estacao-ai_1.6.0_amd64.deb")
+            Some("estacao-ai_1.0.0_amd64.deb")
         );
         assert_eq!(
             escolher_asset(&assets, "windows", "x86_64").map(|a| a.name.as_str()),
@@ -1092,8 +1092,8 @@ mod tests {
     #[test]
     fn nome_arquivo_seguro_rejeita_path_traversal() {
         assert_eq!(
-            nome_arquivo_seguro("estacao-ai_1.7.0_amd64.deb").as_deref(),
-            Ok("estacao-ai_1.7.0_amd64.deb")
+            nome_arquivo_seguro("estacao-ai_1.0.0_amd64.deb").as_deref(),
+            Ok("estacao-ai_1.0.0_amd64.deb")
         );
         assert!(nome_arquivo_seguro("../evil.deb").is_err());
         assert!(nome_arquivo_seguro("/etc/passwd").is_err());
@@ -1142,8 +1142,8 @@ mod tests {
     #[test]
     fn limpar_arquivos_por_prefixo_mantem_pacote_atual() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let antigo = tmp.path().join("estacao-ai_1.8.9_amd64.deb");
-        let atual = tmp.path().join("estacao-ai_1.8.10_amd64.deb");
+        let antigo = tmp.path().join("estacao-ai_0.9.9_amd64.deb");
+        let atual = tmp.path().join("estacao-ai_1.0.0_amd64.deb");
         let outro = tmp.path().join("notas.txt");
         for f in [&antigo, &atual, &outro] {
             std::fs::write(f, b"x").expect("write");
@@ -1152,7 +1152,7 @@ mod tests {
             tmp.path(),
             "estacao-ai_",
             ".deb",
-            Some("estacao-ai_1.8.10_amd64.deb"),
+            Some("estacao-ai_1.0.0_amd64.deb"),
         );
         assert_eq!(n, 1);
         assert!(!antigo.exists());
