@@ -1,8 +1,15 @@
-# Estação I.A
+# 🚂 Estação I.A — Versão 1.0.0 (Lançamento Oficial)
 
-**1.0.0 · Lançamento oficial**
-
-Robôs com rostos expressivos dão vida aos chats no Chalé. Projetos reúnem as ferramentas de desenvolvimento, o multi-terminal e a memória persistente. O trem é o novo símbolo da Estação I.A.
+> **Chegou a Estação I.A 1.0.0!**
+>
+> Depois de uma intensa fase de desenvolvimento, a **Estação I.A** chega oficialmente à versão **1.0.0** — sua estação local completa para orquestrar agentes de inteligência artificial, debater ideias e entregar código real sem perder o contexto entre sessões.
+>
+> **O que chega no lançamento 1.0.0:**
+> - **Nova identidade de trem:** o ícone da Estação I.A agora é um trem chegando à estação — no navegador, na bandeja do sistema e nos instaladores.
+> - **Robôs com tela facial expressiva no Chalé 3D (Chats):** 10 modelos de robôs (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) com visor LED no rosto que reage em tempo real (feliz, raiva, pensando, surpreso, curioso, triste e dormindo), além de reações manuais sincronizadas via Nostr.
+> - **Chalé 3D focado em conversa e memória:** removemos a Smart TV / YouTube para deixar o Chalé mais leve, limpo e acolhedor, mantendo a Estante de Conhecimento e o som ambiente.
+> - **Projetos focados em desenvolvimento:** a aba **Projetos** concentra o Pensador, quadro de tarefas, equipe especialista, Multi-Terminal PTY integrado e memória persistente, sem peso desnecessário.
+> - **Uso de RAM otimizado:** captura limitada de saída de CLIs, leitura de cauda em arquivos `.jsonl`, buffers PTY enxutos e descarte completo de recursos WebGL/3D para evitar picos de memória.
 
 > **Crédito ao projeto original**
 >
@@ -36,7 +43,7 @@ Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.
 | Módulo | Para que serve | Onde acessar no painel |
 | --- | --- | --- |
 | **Chats e Chalé 3D** | Conversar e debater ideias com vários modelos ao mesmo tempo, em lista 2D ou dentro do Chalé 3D. | Menu **Chats** |
-| **Projetos 2D** | Executar entregas reais em repositórios com Pensador, quadro de tarefas, equipe especialista e multi-terminal. | Menu **Projetos** |
+| **Projetos** | Executar entregas reais em repositórios com Pensador, quadro de tarefas, equipe especialista e multi-terminal. | Menu **Projetos** |
 | **Memória dos Projetos** | Guardar decisões, regras, sessões e conhecimento contínuo em Markdown + SQLite; exportar, importar, verificar e excluir. | Menu **Projetos** → **Memórias dos Projetos** |
 | **Modelos de IA** | Detectar CLIs instaladas na máquina, testar conectividade e montar equipes separadas para Chat e Projetos. | Menu **Modelos de IA** |
 | **Consumo e uso** | Acompanhar atividade local e métricas de uso informadas pelos provedores instalados. | Menu **Consumo** |
@@ -52,7 +59,7 @@ Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.
 
 O arquivo de memória leva o conhecimento consolidado: texto completo, regras, decisões, aprendizados, entidades, relações e links entre páginas. Ao importar no outro computador, a Estação reconstrói os índices e o grafo a partir desse conteúdo. Exporte juntos os projetos ligados entre si e inclua a memória global para levar também as preferências compartilhadas. Os registros brutos das sessões e as credenciais dos provedores ficam fora desse arquivo; para copiar toda a instalação, use `estacao-ai backup` e `restore`.
 
-1. **Ativar uma memória detectada:** quando você trabalha em uma pasta via hooks ou CLI, ela aparece em **Projetos** → **Projetos detectados na memória**. Clique em **Ativar e abrir →** (ou **Escolher modelos**) para criar um projeto 2D ligado àquela memória.
+1. **Ativar uma memória detectada:** quando você trabalha em uma pasta via hooks ou CLI, ela aparece em **Projetos** → **Projetos detectados na memória**. Clique em **Ativar e abrir →** (ou **Escolher modelos**) para criar um projeto ligado àquela memória.
 2. **Fixar o escopo no repositório (`.estacao-ai.toml`):** abra o projeto ou execute `estacao-ai project init` na raiz do repositório para gravar `.estacao-ai.toml` (`workspace = "..."` e `project = "..."`). Assim, subpastas e *worktrees* nunca criam memórias duplicadas.
 3. **Verificar individualmente cada memória:** na seção **Memórias dos Projetos** (tela **Projetos**), clique em **Verificar** na linha de qualquer memória para abrir a janela de inspeção com:
    - Total de páginas e sessões, pasta detectada, status do `.estacao-ai.toml` e projetos vinculados;
@@ -109,11 +116,11 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 ---
 
-### 4. Projetos 2D, Pensador, Tarefas e Multi-Terminal
+### 4. Projetos, Pensador, Tarefas e Multi-Terminal
 
 ![Workspace de projeto com equipe, chat do Pensador e quadro de tarefas](docs/images/modelo-001/projeto.png)
 
-**Para que serve:** workspace 2D focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto.
+**Para que serve:** workspace focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto.
 
 **Como utilizar:**
 
