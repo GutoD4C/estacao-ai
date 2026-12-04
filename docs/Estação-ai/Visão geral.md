@@ -4,7 +4,7 @@ data-base: 04/12/2026
 ---
 # Visão geral
 
-A Estação-ai (versão **1.0.1**) é uma central local em visual **Obsidian Glass** que abre em uma guia normal do seu navegador para coordenar CLIs de IA instaladas na máquina (Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Pi, Ollama e outros) em salas de chat 2D/3D e projetos de software com memória persistente. O painel (`/web/`) utiliza autenticação descentralizada via **Nostr** (chave privada `nsec` / hex, QR Code NIP-46 ou extensão NIP-07) com sessão persistente e atualização automática pelo GitHub com verificação `SHA256SUMS.txt`.
+A Estação-ai (versão **1.0.2**) é uma central local em visual **Obsidian Glass** que abre em uma guia normal do seu navegador para coordenar CLIs de IA instaladas na máquina (Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Pi, Ollama e outros) em salas de chat 2D/3D e projetos de software com memória persistente. O painel (`/web/`) utiliza autenticação descentralizada via **Nostr** (chave privada `nsec` / hex, QR Code NIP-46 ou extensão NIP-07) com sessão persistente e atualização automática pelo GitHub com verificação `SHA256SUMS.txt`.
 
 ```mermaid
 flowchart LR

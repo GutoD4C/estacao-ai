@@ -142,38 +142,191 @@ migrar_configs_usuario() {
     migrar_caminho_arquivo "$cfg" "$casa/.local/bin/estacao-ai" "/usr/bin/estacao-ai"
     migrar_caminho_arquivo "$cfg" "$casa/.cargo/bin/estacao-ai" "/usr/bin/estacao-ai"
     migrar_caminho_arquivo "$cfg" "$casa/bin/estacao-ai" "/usr/bin/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "/usr/local/lib/estacao-ai/estacao-ai" "/usr/bin/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "/usr/local/bin/estacao-ai" "/usr/bin/estacao-ai"
     # Cursor escapa `/` como `\/` em hooks.json.
     casa_esc="$(printf '%s' "$casa" | sed 's|/|\\/|g')"
     migrar_caminho_arquivo "$cfg" "${casa_esc}\/.local\/lib\/estacao-ai\/estacao-ai" "\/usr\/bin\/estacao-ai"
     migrar_caminho_arquivo "$cfg" "${casa_esc}\/.local\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
     migrar_caminho_arquivo "$cfg" "${casa_esc}\/.cargo\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
     migrar_caminho_arquivo "$cfg" "${casa_esc}\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "\/usr\/local\/lib\/estacao-ai\/estacao-ai" "\/usr\/bin\/estacao-ai"
+    migrar_caminho_arquivo "$cfg" "\/usr\/local\/bin\/estacao-ai" "\/usr\/bin\/estacao-ai"
   done
 }
 
-# Remove cópias antigas em espaço de usuário, migra hooks/MCP para /usr/bin/estacao-ai
-# e atualiza o atalho de cada usuário real.
+systemctl_usuario() {
+  _su_nome="$1"
+  _su_uid="$2"
+  _su_casa="$3"
+  shift 3
+  [ -S "/run/user/$_su_uid/bus" ] && command -v systemctl >/dev/null 2>&1 || return 1
+  runuser -u "$_su_nome" -- env \
+    HOME="$_su_casa" \
+    XDG_RUNTIME_DIR="/run/user/$_su_uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$_su_uid/bus" \
+    systemctl --user "$@"
+}
+
+# Confere pelo executável real (/proc/<pid>/exe) se o processo pertence à Estação I.A
+# ou ao legado ai-memory. Nunca casa terminais, shells, Hermes ou outras ferramentas em ~/.local/bin.
+eh_binario_estacao() {
+  _eb_exe="$1"
+  _eb_casa="$2"
+  case "$_eb_exe" in
+    /usr/lib/estacao-ai/estacao-ai \
+    | /usr/bin/estacao-ai \
+    | /usr/local/lib/estacao-ai/estacao-ai \
+    | /usr/local/bin/estacao-ai \
+    | /usr/local/bin/ai-memory \
+    | /usr/local/bin/estacao-ai-desktop \
+    | "$_eb_casa/.local/lib/estacao-ai/estacao-ai" \
+    | "$_eb_casa/.local/lib/ai-memory/ai-memory" \
+    | "$_eb_casa/.local/bin/estacao-ai" \
+    | "$_eb_casa/.local/bin/ai-memory" \
+    | "$_eb_casa/.local/bin/estacao-ai-desktop" \
+    | "$_eb_casa/.cargo/bin/estacao-ai" \
+    | "$_eb_casa/.cargo/bin/ai-memory" \
+    | "$_eb_casa/.cargo/bin/estacao-ai-desktop" \
+    | "$_eb_casa/bin/estacao-ai" \
+    | "$_eb_casa/bin/ai-memory" \
+    | "$_eb_casa/bin/estacao-ai-desktop")
+      return 0
+      ;;
+  esac
+  case "${_eb_exe##*/}" in
+    estacao-ai|ai-memory|estacao-ai-desktop|estacao-ai.*|ai-memory.*)
+      case "$_eb_exe" in
+        /usr/lib/estacao-ai/*|/usr/local/lib/estacao-ai/*|/usr/local/bin/*|"$_eb_casa/.local/bin/"*|"$_eb_casa/.local/lib/estacao-ai/"*|"$_eb_casa/.local/lib/ai-memory/"*|"$_eb_casa/.cargo/bin/"*|"$_eb_casa/bin/"*)
+          return 0
+          ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
+# Encerra apenas processos do servidor/app/bandeja da Estação I.A (nunca mcp-bridge/hook em terminais abertos).
+eh_processo_servidor_estacao() {
+  _ep_pid="$1"
+  _ep_exe="$2"
+  case "${_ep_exe##*/}" in
+    estacao-ai-desktop|estacao-ai-desktop.*) return 0 ;;
+  esac
+  [ -r "/proc/$_ep_pid/cmdline" ] || return 1
+  if tr '\0' '\n' < "/proc/$_ep_pid/cmdline" 2>/dev/null | grep -Eqx 'serve|app|tray|service-host'; then
+    return 0
+  fi
+  return 1
+}
+
+# Retorna 0 se encontrou e encerrou algum servidor/app antigo do usuário, 1 caso contrário.
+encerrar_servidores_estacao_usuario() {
+  _es_uid="$1"
+  _es_casa="$2"
+  _es_pids=""
+  for _es_proc in /proc/[0-9]*; do
+    _es_pid="${_es_proc#/proc/}"
+    [ "$_es_pid" != "$$" ] || continue
+    _es_puid="$(stat -c %u "$_es_proc" 2>/dev/null || true)"
+    [ "$_es_puid" = "$_es_uid" ] || continue
+    _es_exe="$(readlink "$_es_proc/exe" 2>/dev/null || true)"
+    _es_exe="${_es_exe% (deleted)}"
+    [ -n "$_es_exe" ] || continue
+    eh_binario_estacao "$_es_exe" "$_es_casa" || continue
+    eh_processo_servidor_estacao "$_es_pid" "$_es_exe" || continue
+    _es_pids="$_es_pids $_es_pid"
+  done
+  [ -n "$_es_pids" ] || return 1
+
+  for _es_pid in $_es_pids; do
+    kill -TERM "$_es_pid" 2>/dev/null || true
+  done
+
+  _es_tentativa=0
+  while [ "$_es_tentativa" -lt 15 ]; do
+    _es_restantes=""
+    for _es_pid in $_es_pids; do
+      if kill -0 "$_es_pid" 2>/dev/null; then
+        _es_restantes="$_es_restantes $_es_pid"
+      fi
+    done
+    [ -n "$_es_restantes" ] || return 0
+    _es_pids="$_es_restantes"
+    sleep 0.2
+    _es_tentativa=$((_es_tentativa + 1))
+  done
+
+  for _es_pid in $_es_pids; do
+    kill -KILL "$_es_pid" 2>/dev/null || true
+  done
+  sleep 0.2
+  return 0
+}
+
+# Remove vestígios antigos em nível de sistema (sem tocar em dados de usuário ou terminais).
+for _sys_residuo in \
+  /usr/local/bin/estacao-ai \
+  /usr/local/bin/ai-memory \
+  /usr/local/bin/estacao-ai-desktop \
+  /usr/local/bin/estacao-ai.* \
+  /usr/local/bin/ai-memory.* \
+  /usr/lib/estacao-ai/*.old \
+  /usr/lib/estacao-ai/*.new \
+  /usr/lib/estacao-ai/*.anterior-* \
+  /usr/lib/estacao-ai/*.bak \
+  /usr/lib/estacao-ai/*.tmp \
+  /usr/share/applications/ai-memory.desktop \
+  /usr/share/applications/estacao-ai-desktop.desktop \
+  /etc/xdg/autostart/ai-memory.desktop \
+  /etc/xdg/autostart/estacao-ai-desktop.desktop
+do
+  [ -e "$_sys_residuo" ] || [ -L "$_sys_residuo" ] || continue
+  rm -f -- "$_sys_residuo" 2>/dev/null || true
+done
+rm -rf -- /usr/local/lib/estacao-ai /usr/local/lib/ai-memory 2>/dev/null || true
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  systemctl stop ai-memory.service >/dev/null 2>&1 || true
+  systemctl disable ai-memory.service >/dev/null 2>&1 || true
+  rm -f -- /etc/systemd/system/ai-memory.service 2>/dev/null || true
+  if systemctl is-active --quiet estacao-ai.service 2>/dev/null; then
+    systemctl restart estacao-ai.service >/dev/null 2>&1 || true
+  fi
+fi
+
+# Remove cópias antigas em espaço de usuário, migra hooks/MCP para /usr/bin/estacao-ai,
+# atualiza o atalho e reinicializa a aplicação já na nova versão sem afetar terminais.
 getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
   case "$uid" in ''|*[!0-9]*) continue ;; esac
   [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$casa" ] || continue
 
-  # Encerra serviços ou processos antigos em espaço de usuário (nunca /usr/bin/estacao-ai).
+  estava_rodando=0
+  if systemctl_usuario "$nome" "$uid" "$casa" is-active --quiet estacao-ai.service >/dev/null 2>&1 \
+    || systemctl_usuario "$nome" "$uid" "$casa" is-active --quiet ai-memory.service >/dev/null 2>&1; then
+    estava_rodando=1
+  fi
+
+  # Encerra serviços antigos/ativos da Estação I.A antes de limpar vestígios e subir a nova versão.
   if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
-    runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop ai-memory.service >/dev/null 2>&1 || true
+    systemctl_usuario "$nome" "$uid" "$casa" stop ai-memory.service >/dev/null 2>&1 || true
+    systemctl_usuario "$nome" "$uid" "$casa" stop estacao-ai.service >/dev/null 2>&1 || true
     unit_usuario="$casa/.config/systemd/user/estacao-ai.service"
     if [ -e "$unit_usuario" ] || [ -L "$unit_usuario" ]; then
       if grep -Fq "$casa/.local/" "$unit_usuario" 2>/dev/null \
         || grep -Fq "$casa/.cargo/" "$unit_usuario" 2>/dev/null \
-        || grep -Fq "$casa/bin/" "$unit_usuario" 2>/dev/null; then
-        runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user stop estacao-ai.service >/dev/null 2>&1 || true
+        || grep -Fq "$casa/bin/" "$unit_usuario" 2>/dev/null \
+        || grep -Fq "/usr/local/" "$unit_usuario" 2>/dev/null; then
         rm -f -- "$unit_usuario" "$casa/.config/systemd/user/default.target.wants/estacao-ai.service"
       fi
     fi
     rm -f -- "$casa/.config/systemd/user/ai-memory.service" "$casa/.config/systemd/user/default.target.wants/ai-memory.service"
-    runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl_usuario "$nome" "$uid" "$casa" daemon-reload >/dev/null 2>&1 || true
   fi
 
-  pkill -u "$uid" -f "$casa/\.local/(bin|lib/estacao-ai|lib/ai-memory)|$casa/\.cargo/bin/(estacao-ai|ai-memory)|$casa/bin/(estacao-ai|ai-memory)" >/dev/null 2>&1 || true
+  # Encerra qualquer servidor/app antigo rodando fora do systemd (inclusive binário antigo já substituído).
+  if encerrar_servidores_estacao_usuario "$uid" "$casa"; then
+    estava_rodando=1
+  fi
 
   # Migra referências de hooks/MCP antes de remover os binários sombra em espaço de usuário,
   # evitando exit 127 em Antigravity, Codex, Claude Code, Gemini, Cursor e demais agentes.
@@ -190,15 +343,30 @@ getent passwd | while IFS=: read -r nome senha uid gid gecos casa shell; do
       "$dir_bin"/ai-memory.* 2>/dev/null || true
   done
   rm -rf -- "$casa/.local/lib/estacao-ai" "$casa/.local/lib/ai-memory" 2>/dev/null || true
+  if [ -f "$casa/.config/autostart/estacao-ai.desktop" ]; then
+    if grep -Eq "$casa/(\.local|\.cargo|bin)|/usr/local/|ai-memory" "$casa/.config/autostart/estacao-ai.desktop" 2>/dev/null; then
+      rm -f -- "$casa/.config/autostart/estacao-ai.desktop" 2>/dev/null || true
+    fi
+  fi
   rm -f -- \
     "$casa/.config/autostart/ai-memory.desktop" \
+    "$casa/.config/autostart/estacao-ai-desktop.desktop" \
     "$casa/.local/share/applications/ai-memory.desktop" \
+    "$casa/.local/share/applications/estacao-ai-desktop.desktop" \
     "$casa/.local/share/applications/estacao-ai.desktop" 2>/dev/null || true
 
   runuser -u "$nome" -- env HOME="$casa" /usr/lib/estacao-ai/instalar-atalho || true
-  # Após instalar ou atualizar um desktop ativo, reinicia o serviço para usar o binário novo.
+
+  # Reinicializa a aplicação já na nova versão sem recarregar nem fechar terminais.
   if [ -S "/run/user/$uid/bus" ] && command -v systemctl >/dev/null 2>&1; then
-    runuser -u "$nome" -- env XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user try-restart estacao-ai.service || true
+    if [ "$estava_rodando" -eq 1 ] \
+      || [ -d "$casa/.local/share/estacao-ai" ] \
+      || systemctl_usuario "$nome" "$uid" "$casa" is-enabled --quiet estacao-ai.service >/dev/null 2>&1; then
+      systemctl_usuario "$nome" "$uid" "$casa" enable estacao-ai.service >/dev/null 2>&1 || true
+      systemctl_usuario "$nome" "$uid" "$casa" restart estacao-ai.service >/dev/null 2>&1 || true
+    fi
+  elif [ "$estava_rodando" -eq 1 ]; then
+    runuser -u "$nome" -- env HOME="$casa" sh -c 'nohup /usr/bin/estacao-ai serve --transport http --enable-web >/dev/null 2>&1 </dev/null &' || true
   fi
 done
 EOF

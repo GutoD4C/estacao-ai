@@ -3363,7 +3363,12 @@ fn llm_retry_hint(provider: &str, model: &str) -> String {
 fn healthz_router() -> axum::Router {
     axum::Router::new().route(
         "/healthz",
-        axum::routing::get(|| async { axum::Json(serde_json::json!({ "status": "ok" })) }),
+        axum::routing::get(|| async {
+            axum::Json(serde_json::json!({
+                "status": "ok",
+                "version": env!("CARGO_PKG_VERSION"),
+            }))
+        }),
     )
 }
 

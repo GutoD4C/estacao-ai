@@ -8,6 +8,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-04
+
+### Fixed
+
+- Corrigido o script `DEBIAN/postinst` do pacote `.deb` (`scripts/package-deb.sh`) para não usar `pkill -f` amplo em `~/.local/bin` — antes o padrão encerrava processos não relacionados e fechava terminais abertos do usuário (incluindo Hermes e demais ferramentas em `~/.local/bin`). Agora apenas processos do servidor/app/bandeja da própria Estação I.A / `ai-memory` são encerrados via inspeção exata de `/proc/<pid>/exe` e `/proc/<pid>/cmdline`, preservando terminais e pontes `mcp-bridge`/`hook` ativas.
+- Melhorada a limpeza de vestígios antigos durante a instalação do `.deb` (binários em `/usr/local`, sobras em `/usr/lib/estacao-ai`, atalhos/autostart e units legadas, sem tocar nos dados em `~/.local/share/estacao-ai`) e garantida a reinicialização automática do serviço já na nova versão (`systemctl --user enable` + `restart`, com fallback em segundo plano).
+- Adicionado o campo `version` em `/healthz` e detecção automática de versão no lançador `estacao-ai app`, reiniciando ou substituindo com segurança servidores locais antigos para impedir conflitos e evitar que versões antigas continuem ativas após atualização.
+
 ## [1.0.1] — 2026-12-04
 
 ### Fixed
