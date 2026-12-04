@@ -8,6 +8,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-04
+
+### Fixed
+
+- Corrigido overflow responsivo em larguras móveis (`320px`) nas abas de projeto do painel web (`.project-tabs` em 2 colunas com quebra de linha controlada mantendo alvo mínimo de `44px`). (#33)
+- Corrigido transbordamento de textos, códigos inline, blocos `<pre>`, pills, cartões e cabeçalhos na interface da Estação I.A para permanecerem dentro dos limites delimitados da tela. (#33)
+- Corrigida a permanência do ícone antigo após upgrade para a linha 1.0.x no Linux: `ensure_tray_icon_png` agora substitui `data_dir/estacao-ai.png` quando desatualizado e sincroniza cópia legada em `~/.local/share/icons/hicolor/256x256/apps/estacao-ai.png`. (#33)
+- Alinhadas referências residuais de versões antigas nos workflows, testes de atualização e templates de empacotamento para a série oficial `1.0.x`. (#32)
+
 ## [1.0.0] — 2026-12-03
 
 ### Added
