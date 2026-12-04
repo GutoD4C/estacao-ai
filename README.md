@@ -1,4 +1,15 @@
-# Estação I.A
+# 🚂 Estação I.A — Versão 1.0.0 (Lançamento Oficial)
+
+> **Bem-vindo à Estação I.A 1.0.0!**
+>
+> A **Estação I.A** chega oficialmente à sua primeira versão pública: uma estação local completa para orquestrar agentes de inteligência artificial, debater ideias e entregar código real sem perder o contexto entre sessões.
+>
+> **O que você encontra na Estação I.A 1.0.0:**
+> - **Identidade própria de estação:** painel web local rápido, organizado e pronto para uso diário no navegador.
+> - **Chats 2D e Chalé 3D com robôs expressivos:** 10 modelos de robôs (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) com tela LED no rosto exibindo reações em tempo real (feliz, raiva, pensando, surpreso, curioso, triste e dormindo), Estante de Conhecimento 3D e som ambiente.
+> - **Projetos completos de desenvolvimento:** Pensador como coordenador, quadro de tarefas em tempo real, equipe especialista e Multi-Terminal PTY integrado diretamente na aba de cada projeto.
+> - **Memória persistente e Grafo de Conhecimento:** base por repositório em Markdown + SQLite com busca híbrida, inspeção completa e exportação/importação portátil em JSON.
+> - **Colaboração via Nostr e leveza:** salas compartilhadas com login por QR Code (NIP-46) ou NIP-07, painel de consumo local e uso otimizado de RAM.
 
 > **Crédito ao projeto original**
 >
@@ -6,18 +17,18 @@
 
 A Estação I.A reúne suas ferramentas de inteligência artificial em um **painel web local que abre em uma guia normal do seu navegador** (Google Chrome, Edge, Firefox) rodando diretamente com as CLIs instaladas no seu computador (como **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **OpenCode**, **Pi**, **Ollama** e agentes customizados).
 
-**Release mais recente · 1.8.13**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.13)
+**Release mais recente · 1.0.0**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.0)
 
 ![Agentes reunidos no Chalé 3D da Estação I.A](docs/images/modelo-001/chale.png)
 
 ## Instalação e abertura
 
-Na versão 1.8.13, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
+O multi-terminal fica integrado na aba **Terminal** de cada projeto. LLMs CLI diretas e agentes de Chat são configurados separadamente: agentes de Chat participam das conversas e debates, enquanto as LLMs diretas executam tarefas nos projetos.
 
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
-| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.8.13_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
-| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
+| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.0.0_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
+| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
 
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 
@@ -30,7 +41,7 @@ Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.
 | Módulo | Para que serve | Onde acessar no painel |
 | --- | --- | --- |
 | **Chats e Chalé 3D** | Conversar e debater ideias com vários modelos ao mesmo tempo, em lista 2D ou dentro do Chalé 3D. | Menu **Chats** |
-| **Projetos 2D** | Executar entregas reais em repositórios com Pensador, quadro de tarefas, equipe especialista e multi-terminal. | Menu **Projetos** |
+| **Projetos** | Executar entregas reais em repositórios com Pensador, quadro de tarefas, equipe especialista e multi-terminal. | Menu **Projetos** |
 | **Memória dos Projetos** | Guardar decisões, regras, sessões e conhecimento contínuo em Markdown + SQLite; exportar, importar, verificar e excluir. | Menu **Projetos** → **Memórias dos Projetos** |
 | **Modelos de IA** | Detectar CLIs instaladas na máquina, testar conectividade e montar equipes separadas para Chat e Projetos. | Menu **Modelos de IA** |
 | **Consumo e uso** | Acompanhar atividade local e métricas de uso informadas pelos provedores instalados. | Menu **Consumo** |
@@ -46,7 +57,7 @@ Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.
 
 O arquivo de memória leva o conhecimento consolidado: texto completo, regras, decisões, aprendizados, entidades, relações e links entre páginas. Ao importar no outro computador, a Estação reconstrói os índices e o grafo a partir desse conteúdo. Exporte juntos os projetos ligados entre si e inclua a memória global para levar também as preferências compartilhadas. Os registros brutos das sessões e as credenciais dos provedores ficam fora desse arquivo; para copiar toda a instalação, use `estacao-ai backup` e `restore`.
 
-1. **Ativar uma memória detectada:** quando você trabalha em uma pasta via hooks ou CLI, ela aparece em **Projetos** → **Projetos detectados na memória**. Clique em **Ativar e abrir →** (ou **Escolher modelos**) para criar um projeto 2D ligado àquela memória.
+1. **Ativar uma memória detectada:** quando você trabalha em uma pasta via hooks ou CLI, ela aparece em **Projetos** → **Projetos detectados na memória**. Clique em **Ativar e abrir →** (ou **Escolher modelos**) para criar um projeto ligado àquela memória.
 2. **Fixar o escopo no repositório (`.estacao-ai.toml`):** abra o projeto ou execute `estacao-ai project init` na raiz do repositório para gravar `.estacao-ai.toml` (`workspace = "..."` e `project = "..."`). Assim, subpastas e *worktrees* nunca criam memórias duplicadas.
 3. **Verificar individualmente cada memória:** na seção **Memórias dos Projetos** (tela **Projetos**), clique em **Verificar** na linha de qualquer memória para abrir a janela de inspeção com:
    - Total de páginas e sessões, pasta detectada, status do `.estacao-ai.toml` e projetos vinculados;
@@ -97,18 +108,17 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 **Como utilizar:**
 
 - **Chat 2D e debates:** escreva normalmente para todos os agentes da sala ou direcione com `@Nome`. Para iniciar rodadas estruturadas entre os participantes, envie `debate: <tema>` ou clique na ação de **Debate**. Também é possível solicitar verificação de ideias e pontuação interna com o **Mediador**.
-- **Chalé 3D imersivo:** ative a visualização 3D dentro do chat para acompanhar os agentes como personagens caninos estilizados (*Caramelo*, *Salsicha*, *Bulldog*, *Shih-tzu*, *Poodle*, *Husky Siberiano*, *Golden Retriever*, *Dálmata*, *Corgi* e *Shiba Inu*) interagindo pela área interna e externa.
-  - **Controles:** **WASD** para caminhar, **Mouse** para olhar ao redor, **Enter** ou **/** para digitar no chat, **Q** para avançar diálogos (e confirmar consenso em salas compartilhadas) e **ESC** para opções/menu.
+- **Chalé 3D imersivo:** ative a visualização 3D dentro do chat para acompanhar os agentes como robôs estilizados com tela facial de reações (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) que exibem expressões dinâmicas (feliz, raiva, pensando, surpreso, curioso, triste e dormindo) interagindo pela área interna e externa.
+  - **Controles:** **WASD** para caminhar, **Mouse** para olhar ao redor, **Enter** ou **/** para digitar no chat, **Q** para avançar diálogos (e confirmar consenso em salas compartilhadas) e **ESC** para opções/menu (incluindo modelo do robô, reações faciais e som ambiente).
 - **Estante de Conhecimento 3D:** clique na estante da biblioteca dentro do Chalé para ler páginas salvas da memória, resumos de tarefas concluídas e cadernos de debate.
-- **Smart TV 3D:** clique na TV do Chalé para buscar e reproduzir vídeos do YouTube direto na cena ou ligar sons ambientes (Lo-Fi, chuva, lareira).
 
 ---
 
-### 4. Projetos 2D, Modo LLMs CLI direto, Pensador, Tarefas e Multi-Terminal
+### 4. Projetos, Modo LLMs CLI direto, Pensador, Tarefas e Multi-Terminal
 
 ![Workspace de projeto com equipe, chat do Pensador e quadro de tarefas](docs/images/modelo-001/projeto.png)
 
-**Para que serve:** workspace 2D focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto, com memória automática vinculada ao repositório e promoção de regras (`REGRA_PROJETO:` → `_rules/<slug>.md`) no Grafo de Conhecimento.
+**Para que serve:** workspace focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto, com memória automática vinculada ao repositório e promoção de regras (`REGRA_PROJETO:` → `_rules/<slug>.md`) no Grafo de Conhecimento.
 
 **Como utilizar:**
 

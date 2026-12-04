@@ -327,7 +327,7 @@ pub(crate) enum Acao {
         fornecedor: String,
         ativa: bool,
     },
-    /// Salva ou atualiza o perfil/login Nostr do operador local (npub, apelido, raça de cachorro, relay).
+    /// Salva ou atualiza o perfil/login Nostr do operador local (npub, apelido, modelo de robô, relay).
     SalvarPerfilNostr {
         perfil: NostrPerfil,
     },
@@ -759,8 +759,8 @@ pub(crate) async fn api_acao(
                 perfil.pubkey_hex = perfil.pubkey_hex.trim().to_owned();
                 perfil.apelido = perfil.apelido.trim().to_owned();
                 perfil.relay_url = perfil.relay_url.trim().to_owned();
-                if perfil.raca_cachorro.trim().is_empty() {
-                    perfil.raca_cachorro = "caramelo".into();
+                if perfil.modelo_robo.trim().is_empty() {
+                    perfil.modelo_robo = "atlas".into();
                 }
                 if !perfil.autenticado
                     || perfil.npub != e.nostr_perfil.npub
@@ -792,8 +792,8 @@ pub(crate) async fn api_acao(
                         &contato.npub[contato.npub.len() - 6..]
                     );
                 }
-                if contato.raca_cachorro.trim().is_empty() {
-                    contato.raca_cachorro = "caramelo".into();
+                if contato.modelo_robo.trim().is_empty() {
+                    contato.modelo_robo = "atlas".into();
                 }
                 contato.conectado_em = agora();
                 if let Some(atual) = e.nostr_contatos.iter_mut().find(|c| c.npub == contato.npub) {
@@ -913,7 +913,7 @@ pub(crate) async fn api_acao(
                             atual.funcao = ag.funcao;
                             atual.grupo = ag.grupo;
                             atual.dono_npub = ag.dono_npub;
-                            atual.raca_cachorro = ag.raca_cachorro;
+                            atual.modelo_robo = ag.modelo_robo;
                             atual.comando = COMANDO_REMOTO.into();
                         }
                     } else {

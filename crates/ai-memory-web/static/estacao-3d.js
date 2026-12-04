@@ -1,8 +1,8 @@
 import { criarCena, CHALET_ZONES } from "./estacao-3d-cena.js";
-import { criarAvatares } from "./estacao-3d-avatares.js";
+import { criarAvatares, detectarEmocaoTexto, disposeObject3D, normalizarModeloRobo, REACOES_ROBO } from "./estacao-3d-avatares.js";
 import { animarAgentes, posicionarRotulos } from "./estacao-3d-animacoes.js";
 import { criarCamera } from "./estacao-3d-camera.js";
-import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./estacao-3d-nostr.js";
+import { criarClienteNostr, MODELOS_ROBO, RELAY_PADRAO, requisicao } from "./estacao-3d-nostr.js";
 
 (function () {
   "use strict";
@@ -31,13 +31,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
     return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   }
 
-  function extrairYoutubeId(raw) {
-    var s = String(raw || "").trim();
-    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-    var m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([A-Za-z0-9_-]{11})/);
-    return m ? m[1] : "";
-  }
-
   /* ---------------- Spatial Command Parser (Chalé 3D) ---------------- */
   var ZONE_PATTERNS = [
     { id: "here", re: /\b(venha[ms]?\s+(ate\s+mim|aqui|ca|comigo)|vem\s+(aqui|ca|comigo)|aqui\s+comigo|perto\s+de\s+mim|ao\s+meu\s+lado|me\s+sigam|siga-me|ate\s+mim)\b/ },
@@ -46,7 +39,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
     { id: "gazebo", re: /\b(gazebo|pergola|mirante|quiosque)\b/ },
     { id: "jardim", re: /\b(jardim|piquenique|picnic|lago|quintal|gramado|area\s+externa|lado\s+de\s+fora|la\s+fora|ar\s+livre|fora\s+do\s+chale)\b/ },
     { id: "cafe", re: /\b(cafe|cafeteria|balcao|cozinha|espresso|expresso|tomar\s+um\s+cafe|pegar\s+cafe)\b/ },
-    { id: "tv", re: /\b(cantinho\s+da\s+tv|televisao|smart\s+tv|\btv\b|sofa\s+da\s+tv|assistir|youtube)\b/ },
     { id: "mesa", re: /\b(mesa\s+de\s+trabalho|mesa\s+de\s+reuniao|escrivaninha|mesa|reuniao|trabalhar\s+na\s+mesa)\b/ },
     { id: "biblioteca", re: /\b(biblioteca|estante|livros|leitura)\b/ },
     { id: "lareira", re: /\b(lareira|roda|sala|dentro\s+do\s+chale|voltem\s+para\s+dentro|entrem\s+no\s+chale|chale|poltronas)\b/ }
@@ -200,21 +192,19 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
       }
 
       var T = window.THREE;
-      var mode = opts.mode === "juri" ? "juri" : "dev";
+      var mode = "juri";
       var isChalet = mode === "juri";
       var fullscreen = Boolean(opts.fullscreen);
       var callbacks = opts.callbacks || {};
       var liveData = opts.data || { agents: [], messages: [], tasks: [], avaliacoes: [], title: "", subtitle: "", chatId: "" };
       var musica = criarMotorMusica();
 
-      var root = el("div", { class: "aa-wrap" + (fullscreen ? " aa-fullscreen" : "") + (isChalet ? " aa-chalet" : ""), id: "atelier-agentes" });
-      var canvasEl = el("canvas", { "aria-label": isChalet ? "Chalé 3D da Estação-ai" : "Estação 3D de Engenharia" });
+      var root = el("div", { class: "aa-wrap" + (fullscreen ? " aa-fullscreen" : "") + " aa-chalet", id: "atelier-agentes" });
+      var canvasEl = el("canvas", { "aria-label": "Chalé 3D da Estação-ai" });
       var labelsEl = el("div", { class: "labels" });
-      var tvOsEl = el("div", { class: "aa-tv-os", hidden: true });
-      var btnExitTv = el("button", { type: "button", class: "aa-tv-exit", hidden: true, text: "← Voltar ao Chalé" });
       var btnNextSpeaker = el("button", { type: "button", class: "aa-next-btn", hidden: true, text: "Próximo →" });
       var errEl = el("div", { class: "error", hidden: true, role: "alert" });
-      var hintEl = el("div", { class: "float", id: "aa-hint", hidden: isChalet, text: "Arraste para girar · roda para aproximar · clique em um agente ou na TV 3D" });
+      var hintEl = el("div", { class: "float", id: "aa-hint", hidden: true, text: "Arraste para girar · roda para aproximar · clique em um robô" });
 
       // =======================================================================
       // HUD LIMPO DO CHALÉ 3D (Primeira Pessoa · Enter / Chat · ESC Menu)
@@ -246,152 +236,9 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         }, 2800);
       }
 
-      // Smart TV 3D OS (YouTube & Música dentro do ambiente 3D)
-      var tvStatusText = "Smart TV · Pressione [E] para abrir";
-      var hasActiveVideo = false, tvTab = "yt";
-      ["pointerdown", "pointermove", "pointerup", "click", "wheel"].forEach(function (evName) {
-        tvOsEl.addEventListener(evName, function (ev) { ev.stopPropagation(); }, { passive: evName !== "wheel" });
-      });
-
-      function buildTvOS() {
-        var tabYtBtn = el("button", { type: "button", "aria-pressed": "true", text: "YouTube" });
-        var tabMusicBtn = el("button", { type: "button", "aria-pressed": "false", text: "Música & Som" });
-        var tvStatusBadge = el("span", { class: "muted", text: "" });
-        var btnCloseTv = el("button", { type: "button", text: "✕ Fechar TV" });
-        var ytPane = el("div", { class: "aa-tv-body" });
-        var musicPane = el("div", { class: "aa-tv-body", hidden: true });
-
-        function setTvTab(next) {
-          tvTab = next;
-          tabYtBtn.setAttribute("aria-pressed", String(next === "yt"));
-          tabMusicBtn.setAttribute("aria-pressed", String(next === "music"));
-          ytPane.hidden = next !== "yt";
-          musicPane.hidden = next !== "music";
-        }
-        tabYtBtn.onclick = function () { setTvTab("yt"); };
-        tabMusicBtn.onclick = function () { setTvTab("music"); };
-        btnCloseTv.onclick = function () { cameraCtrl.exitTvCloseup(); };
-
-        var ytQuery = el("input", { class: "taskinput", placeholder: "Pesquisar no YouTube ou colar link/ID…" });
-        var ytForm = el("form", { class: "row" }, [
-          ytQuery,
-          el("button", { type: "submit", text: "Pesquisar" }),
-          el("button", { type: "button", text: "Lo-Fi 24h", onclick: function () { tocarVideoYoutube("jfKfPfyJRdk", "Lofi Hip Hop Radio"); } })
-        ]);
-        var ytResults = el("div", { class: "aa-yt-results" });
-        var ytPlayerSlot = el("div", { class: "aa-yt-player", hidden: true });
-
-        function syncTvBadge() {
-          var parts = [];
-          if (hasActiveVideo) parts.push("Vídeo ativo");
-          if (musica.estado.tocando) parts.push(resumirTexto(musica.estado.tituloAudio || "Música", 22));
-          tvStatusBadge.textContent = parts.join(" · ");
-        }
-
-        function tocarVideoYoutube(id, title) {
-          hasActiveVideo = true;
-          tvStatusText = "NO AR: " + resumirTexto(title || id, 34);
-          cena.redrawTv();
-          syncTvBadge();
-          var iframe = document.createElement("iframe");
-          iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) + "?autoplay=1&rel=0";
-          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
-          iframe.allowFullscreen = true;
-          iframe.title = title || "YouTube TV";
-          ytResults.hidden = true;
-          ytPlayerSlot.hidden = false;
-          ytPlayerSlot.replaceChildren(
-            el("div", { class: "row", style: "justify-content:space-between" }, [
-              el("strong", { style: "font-size:12px", text: resumirTexto(title || id, 44) }),
-              el("div", { class: "row" }, [
-                el("button", { type: "button", text: "Resultados", onclick: function () { ytResults.hidden = false; ytPlayerSlot.hidden = true; } }),
-                el("button", {
-                  type: "button", text: "Desligar", onclick: function () {
-                    hasActiveVideo = false;
-                    ytPlayerSlot.replaceChildren();
-                    ytPlayerSlot.hidden = true;
-                    ytResults.hidden = false;
-                    tvStatusText = musica.estado.tocando ? resumirTexto(musica.estado.tituloAudio, 32) : "Smart TV · Pressione [E] para abrir";
-                    cena.redrawTv();
-                    syncTvBadge();
-                  }
-                })
-              ])
-            ]),
-            iframe
-          );
-        }
-
-        ytForm.onsubmit = function (ev) {
-          ev.preventDefault();
-          var qtxt = ytQuery.value.trim(); if (!qtxt) return;
-          var directId = extrairYoutubeId(qtxt);
-          if (directId) { tocarVideoYoutube(directId, "Vídeo " + directId); return; }
-          ytResults.hidden = false; ytPlayerSlot.hidden = true;
-          ytResults.replaceChildren(el("span", { class: "muted", text: "Buscando vídeos para \"" + qtxt + "\"…" }));
-          requisicao("estacao/api/youtube?q=" + encodeURIComponent(qtxt), { credentials: "same-origin" })
-            .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t || "Erro " + r.status); }); return r.json(); })
-            .then(function (d) {
-              var items = (d && (d.results || d.itens)) || [];
-              if (!items.length) { ytResults.replaceChildren(el("span", { class: "muted", text: "Nenhum resultado encontrado." })); return; }
-              ytResults.replaceChildren.apply(ytResults, items.map(function (it) {
-                var titulo = it.title || it.titulo || "Vídeo do YouTube";
-                var canal = it.channel || it.canal || "YouTube";
-                var duracao = it.duration || it.duracao || "";
-                return el("button", { type: "button", class: "aa-yt-card", onclick: function () { tocarVideoYoutube(it.id, titulo); } }, [
-                  el("strong", { text: titulo }),
-                  el("small", { text: canal + (duracao ? " · " + duracao : "") })
-                ]);
-              }));
-            })
-            .catch(function (err) {
-              ytResults.replaceChildren(el("span", { class: "muted", text: "Falha ao buscar: " + err.message }));
-            });
-        };
-        ytPane.append(ytForm, ytResults, ytPlayerSlot);
-
-        var trackSel = el("select", {}, [
-          el("option", { value: "lofi", text: "Lo-Fi Chalé (offline)" }),
-          el("option", { value: "rain", text: "Chuva na Floresta (offline)" })
-        ]);
-        var volInput = el("input", { type: "range", min: "0", max: "100", value: "35", style: "width:95px" });
-        var btnPlayMusic = el("button", { type: "button", text: "Tocar" });
-        var btnStopMusic = el("button", { type: "button", text: "Parar" });
-        btnPlayMusic.onclick = function () {
-          var tr = trackSel.value;
-          musica.play(tr, "", tr === "rain" ? "Chuva na Floresta" : "Lo-Fi Chalé");
-          tvStatusText = musica.estado.tituloAudio;
-          cena.redrawTv();
-          syncTvBadge();
-        };
-        btnStopMusic.onclick = function () {
-          musica.stop();
-          tvStatusText = hasActiveVideo ? tvStatusText : "Smart TV · Pressione [E] para abrir";
-          cena.redrawTv();
-          syncTvBadge();
-        };
-        volInput.oninput = function () { musica.setVolume(Number(volInput.value) / 100); };
-        musicPane.append(el("div", { class: "row" }, [trackSel, btnPlayMusic, btnStopMusic, el("span", { class: "muted", text: "Vol:" }), volInput]));
-
-        tvOsEl.replaceChildren(
-          el("div", { class: "aa-tv-head" }, [
-            el("div", { class: "aa-tv-tabs" }, [el("strong", { text: "Smart TV" }), tabYtBtn, tabMusicBtn]),
-            el("div", { class: "row" }, [tvStatusBadge, btnCloseTv])
-          ]),
-          ytPane,
-          musicPane
-        );
-      }
-      buildTvOS();
-
-      var sceneArea = el("div", { class: "scene" }, [canvasEl, labelsEl, tvOsEl, btnExitTv, btnNextSpeaker, hintEl, errEl]);
-
-      // Controles legados apenas para o modo Dev (Escritório 3D de Projetos)
-      var headerTitle = null, headerTag = null, viewBar = null, editorBox = null, agentsBar = null, scoresBar = null, detailRow = null, emoteBar = null, cmdForm = null, cmdInput = null, messageEl = null;
-      var btnWalk = null, btnPause = null, btnFullscreen = null, btnZoomIn = null, btnZoomOut = null, btnFollow = null, btnEdit = null;
-      var roomSel = null, themeSel = null, objSel = null, itemSel = null, btnAdd = null, btnMove = null, btnRotate = null, btnDelete = null, btnCancel = null, editMsgEl = null;
-      var selectedNameEl = null, selectedRoleEl = null, activitySel = null, btnSpeakAt = null, btnReplayBubble = null, btnExtra1 = null, btnExtra2 = null;
+      var sceneArea = el("div", { class: "scene" }, [canvasEl, labelsEl, btnNextSpeaker, hintEl, errEl]);
       var hudTopRef = null, syncHudTop = function () {};
+      var messageEl = null;
 
       if (isChalet) {
         chaletRoomTitle = el("strong", { text: liveData.title || "Chalé 3D" });
@@ -441,13 +288,23 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
 
         // Menu de Pausa / Opções (ESC)
         var chaletBreedBtns = {};
-        var currentBreed = (liveData.userProfile && liveData.userProfile.raca_cachorro) || "caramelo";
-        var breedRow = el("div", { class: "chalet-seg chalet-seg-5" }, RACAS_CACHORRO.map(function (rc) {
+        var currentBreed = normalizarModeloRobo((liveData.userProfile && (liveData.userProfile.modelo_robo || liveData.userProfile.raca_cachorro)) || "atlas");
+        var breedRow = el("div", { class: "chalet-seg chalet-seg-5" }, MODELOS_ROBO.map(function (rc) {
           var b = el("button", {
             type: "button", "aria-pressed": String(rc.id === currentBreed), text: rc.nome, title: rc.desc,
             onclick: function () { setOperatorBreedUI(rc.id); }
           });
           chaletBreedBtns[rc.id] = b;
+          return b;
+        }));
+        var chaletReactionBtns = {};
+        var currentReaction = "neutro";
+        var reactionRow = el("div", { class: "chalet-seg" }, REACOES_ROBO.map(function (rx) {
+          var b = el("button", {
+            type: "button", "aria-pressed": String(rx.id === currentReaction), text: rx.icone + " " + rx.nome,
+            onclick: function () { setOperatorReactionUI(rx.id); }
+          });
+          chaletReactionBtns[rx.id] = b;
           return b;
         }));
         chaletEscCamBtn = el("button", {
@@ -531,8 +388,12 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
               chaletEscCamBtn
             ]),
             el("div", { class: "chalet-esc-section" }, [
-              el("span", { class: "chalet-esc-label", text: "Seu Cachorro (Raça do Operador)" }),
+              el("span", { class: "chalet-esc-label", text: "Seu Robô (Modelo do Operador)" }),
               breedRow
+            ]),
+            el("div", { class: "chalet-esc-section" }, [
+              el("span", { class: "chalet-esc-label", text: "Reação na Tela Facial" }),
+              reactionRow
             ]),
             el("div", { class: "chalet-esc-section" }, [
               el("span", { class: "chalet-esc-label", text: "Ambiente / Horário" }),
@@ -640,89 +501,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
 
         sceneArea.append(chaletLocPill, crosshairEl, interactPromptEl, chaletToastEl, chaletLockHint, chaletMiniFeed, chaletDlgPanel, chaletChatOverlay, chaletEscOverlay, chaletBooksOverlay);
         root.append(sceneArea);
-      } else {
-        // Modo Dev (Escritório 3D de Projetos)
-        headerTitle = el("h2", { text: "Estação 3D de Engenharia" });
-        headerTag = el("span", { class: "tag", text: "Baias separadas · Pensamento em tempo real · TV & Música" });
-        btnWalk = el("button", { type: "button", id: "aa-walk", "aria-pressed": "false", text: "Entrar no espaço" });
-        btnPause = el("button", { type: "button", id: "aa-pause", text: "Pausar" });
-        btnFullscreen = el("button", { type: "button", id: "aa-fs", text: "⛶ Tela cheia" });
-        btnZoomIn = el("button", { type: "button", id: "aa-zoom-in", "aria-label": "Aproximar", text: "+" });
-        btnZoomOut = el("button", { type: "button", id: "aa-zoom-out", "aria-label": "Afastar", text: "−" });
-        btnFollow = el("button", { type: "button", id: "aa-follow", "aria-pressed": "false", text: "Seguir agente" });
-        btnEdit = el("button", { type: "button", id: "aa-edit", "aria-pressed": "false", text: "Mobiliar" });
-
-        var viewButtons = [
-          { id: "all", rot: "Vista Geral" },
-          { id: "coord", rot: "Coordenação" },
-          { id: "devs", rot: "Baias Dev" },
-          { id: "qa", rot: "Testes & QA" },
-          { id: "docs", rot: "Docs & Git" },
-          { id: "tv", rot: "Close TV" }
-        ];
-        viewBar = el("div", { class: "row" }, viewButtons.map(function (v) {
-          return el("button", { type: "button", "data-view": v.id, text: v.rot });
-        }).concat([btnEdit, btnZoomIn, btnZoomOut, el("span", { class: "spacer" }), btnFollow, btnWalk, btnPause, btnFullscreen]));
-
-        roomSel = el("select", {}, [
-          el("option", { value: "0", text: "Coordenação & Lounge" }),
-          el("option", { value: "1", text: "Desenvolvimento" }),
-          el("option", { value: "2", text: "Testes & QA" }),
-          el("option", { value: "3", text: "Docs & Git" })
-        ]);
-        themeSel = el("select", {}, [
-          el("option", { value: "0", text: "Natural" }),
-          el("option", { value: "1", text: "Criativo" }),
-          el("option", { value: "2", text: "Executivo" }),
-          el("option", { value: "3", text: "Contemporâneo" })
-        ]);
-        objSel = el("select", {}, [el("option", { value: "", text: "Selecione um móvel" })]);
-        itemSel = el("select", {}, [
-          el("option", { value: "desk", text: "Mesa de trabalho" }),
-          el("option", { value: "sofa", text: "Sofá" }),
-          el("option", { value: "meeting", text: "Mesa de reunião" }),
-          el("option", { value: "plant", text: "Planta" }),
-          el("option", { value: "shelf", text: "Estante" })
-        ]);
-        btnAdd = el("button", { type: "button", text: "+ Adicionar" });
-        btnMove = el("button", { type: "button", disabled: true, text: "Mover" });
-        btnRotate = el("button", { type: "button", disabled: true, text: "Girar 90°" });
-        btnDelete = el("button", { type: "button", disabled: true, text: "Remover" });
-        btnCancel = el("button", { type: "button", text: "Cancelar" });
-        editMsgEl = el("div", { class: "muted", text: "Selecione um móvel ou adicione outro." });
-        editorBox = el("div", { id: "aa-editor", hidden: true }, [
-          el("div", { class: "row" }, [el("label", {}, ["Sala:", roomSel]), el("label", {}, ["Tema:", themeSel]), objSel]),
-          el("div", { class: "row" }, [itemSel, btnAdd, btnMove, btnRotate, btnDelete, btnCancel]),
-          editMsgEl
-        ]);
-
-        agentsBar = el("div", { class: "agents" });
-        scoresBar = el("div", { class: "aa-scores", hidden: true });
-        selectedNameEl = el("strong", { text: "Agente" });
-        selectedRoleEl = el("span", { class: "tag-role", text: "" });
-        activitySel = el("select", {}, [
-          el("option", { value: "work", text: "Na baia" }),
-          el("option", { value: "meeting", text: "Reunião" }),
-          el("option", { value: "rest", text: "Descanso" }),
-          el("option", { value: "you", text: "Vir até você" })
-        ]);
-        btnSpeakAt = el("button", { type: "button", text: "Chamar" });
-        btnReplayBubble = el("button", { type: "button", text: "Reler fala" });
-        detailRow = el("div", { class: "detail" }, [selectedNameEl, selectedRoleEl, el("span", { class: "spacer" }), activitySel, btnSpeakAt, btnReplayBubble]);
-        cmdInput = el("input", { class: "taskinput", placeholder: "Enviar instrução ou criar tarefa para o agente selecionado…" });
-        btnExtra1 = el("button", { type: "button", text: "Criar tarefa" });
-        btnExtra2 = el("button", { type: "button", text: "Verificar ideias" });
-        cmdForm = el("form", { class: "row" }, [cmdInput, el("button", { type: "submit", text: "Enviar" }), btnExtra1, btnExtra2]);
-        messageEl = el("div", { class: "message", text: "" });
-
-        root.append(
-          el("div", { class: "top" }, [
-            el("div", {}, [el("div", { class: "eyebrow", text: "ESTAÇÃO-AI / ESCRITÓRIO 3D" }), headerTitle]),
-            headerTag
-          ]),
-          sceneArea,
-          el("div", { class: "bottom" }, [viewBar, editorBox, agentsBar, scoresBar, detailRow, cmdForm, messageEl])
-        );
       }
 
       host.replaceChildren(root);
@@ -735,30 +513,30 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         errEl.textContent = "A visualização 3D precisa de WebGL ativado.";
         return { sync: function () {}, destroy: function () { musica.stop(); } };
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFSoftShadowMap;
       renderer.outputColorSpace = T.SRGBColorSpace;
       renderer.toneMapping = T.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.12;
 
-      var cena = criarCena(T, mode, function () { return tvStatusText; });
+      var cena = criarCena(T, "juri");
       var {
-        scene, tvScreenMesh, speakerGlowMat, speakerRings, pulpitSpotMesh,
-        furniture, rooms, dims, itemNames, addFurniture, applyPalette,
-        blocked, rebuildGrid, route, destinoJuri, destinoDev, destinoZonaChale,
+        scene,
+        route, destinoJuri, destinoZonaChale,
         updateEnvironment, describeLocation, setTimeOfDay
       } = cena;
       var { escolherChassi, buildAgentMesh, criarGerenciadorOperadores } = criarAvatares(T, cena, labelsEl, el);
 
-      // Modelo 3D do Operador (Cachorro escolhível pelo usuário) + gerenciador multiplayer via Nostr
+      // Modelo 3D do Operador (Robô escolhível pelo usuário) + gerenciador multiplayer via Nostr
       var operadores = criarGerenciadorOperadores();
       var initProfile = liveData.userProfile || {};
-      var localOperator = isChalet ? operadores.createLocal({
+      var initModel = normalizarModeloRobo(initProfile.modelo_robo || initProfile.raca_cachorro || "atlas");
+      var localOperator = operadores.createLocal({
         name: initProfile.apelido || "Você",
         role: "Operador",
-        breed: initProfile.raca_cachorro || "caramelo"
-      }) : null;
+        breed: initModel
+      });
       var nostrClient = null;
       var skipVotes = { key: "", voters: new Set() };
       var onlineNpubsLocal = Array.isArray(liveData.onlineNpubs) ? liveData.onlineNpubs.slice() : [];
@@ -767,15 +545,24 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
       }
 
       function setOperatorBreedUI(breedId) {
-        if (!isChalet) return;
-        currentBreed = breedId || "caramelo";
+        currentBreed = normalizarModeloRobo(breedId);
         if (localOperator && localOperator.setBreed) localOperator.setBreed(currentBreed);
         Object.keys(chaletBreedBtns).forEach(function (k) {
           chaletBreedBtns[k].setAttribute("aria-pressed", String(k === currentBreed));
         });
         if (nostrClient) nostrClient.updateProfile({ breed: currentBreed });
         if (callbacks.onChangeBreed) callbacks.onChangeBreed(currentBreed);
-        showChaletToast("Cachorro alterado para " + currentBreed);
+        showChaletToast("Robô alterado para " + currentBreed);
+      }
+
+      function setOperatorReactionUI(reactionId) {
+        currentReaction = reactionId || "neutro";
+        if (localOperator && localOperator.setReaction) localOperator.setReaction(currentReaction);
+        Object.keys(chaletReactionBtns).forEach(function (k) {
+          chaletReactionBtns[k].setAttribute("aria-pressed", String(k === currentReaction));
+        });
+        if (nostrClient) nostrClient.updateProfile({ reaction: currentReaction });
+        showChaletToast("Reação facial: " + currentReaction);
       }
 
       function activePresentCount() {
@@ -820,7 +607,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
             npub: initProfile.npub || "",
             pubkeyHex: initProfile.pubkey_hex || "",
             displayName: initProfile.apelido || "Operador",
-            breed: initProfile.raca_cachorro || "caramelo",
+            breed: initModel,
             relayUrl: initProfile.relay_url || RELAY_PADRAO
           },
           onRemotePresence: function (ev) {
@@ -1053,7 +840,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         if (!isChalet) return;
         booksOpen = Boolean(open);
         if (chaletBooksOverlay) chaletBooksOverlay.hidden = !booksOpen;
-        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen || cameraCtrl.tvCloseup;
+        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen;
         if (booksOpen) {
           chatOpen = false;
           escMenuOpen = false;
@@ -1075,7 +862,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         chatOpen = Boolean(open);
         if (chaletChatOverlay) chaletChatOverlay.hidden = !chatOpen;
         if (chaletMiniFeed) chaletMiniFeed.hidden = chatOpen;
-        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen || cameraCtrl.tvCloseup;
+        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen;
         if (chatOpen) {
           escMenuOpen = false;
           booksOpen = false;
@@ -1095,7 +882,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         if (!isChalet) return;
         escMenuOpen = Boolean(open);
         if (chaletEscOverlay) chaletEscOverlay.hidden = !escMenuOpen;
-        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen || cameraCtrl.tvCloseup;
+        if (crosshairEl) crosshairEl.hidden = chatOpen || escMenuOpen || booksOpen;
         if (escMenuOpen) {
           chatOpen = false;
           booksOpen = false;
@@ -1236,7 +1023,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
             { rot: "Lareira", cmd: "Voltem para a roda da lareira" },
             { rot: "Varanda", cmd: "Venham para a varanda" },
             { rot: "Café", cmd: "Vamos para o balcão de café" },
-            { rot: "TV", cmd: "Vamos para o cantinho da TV" },
             { rot: "Mesa", cmd: "Vamos para a mesa de trabalho" },
             { rot: "Vir até mim", cmd: "Venham até mim" }
           ].forEach(function (z) {
@@ -1302,8 +1088,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
       function syncSpeakerDialogueUI() {
         if (!isChalet || !chaletDlgPanel) return;
         var cur = currentPulpitSpeaker();
-        var tvOn = typeof cameraCtrl !== "undefined" && cameraCtrl && cameraCtrl.tvCloseup;
-        var showPanel = Boolean(cur && !escMenuOpen && !booksOpen && !tvOn);
+        var showPanel = Boolean(cur && !escMenuOpen && !booksOpen);
         var shouldFocus = Boolean(showPanel && speakerAutoFocus && !chatOpen);
 
         chaletDlgPanel.hidden = !showPanel;
@@ -1385,7 +1170,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
           return;
         }
         var cur = currentPulpitSpeaker();
-        if (!cur || (typeof cameraCtrl !== "undefined" && cameraCtrl && cameraCtrl.tvCloseup) || escMenuOpen) { btnNextSpeaker.hidden = true; return; }
+        if (!cur || escMenuOpen) { btnNextSpeaker.hidden = true; return; }
         btnNextSpeaker.hidden = false;
         var txt = cur.bubbleFull || "";
         var typing = (cur.bubblePos || 0) < txt.length;
@@ -1518,6 +1303,10 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
           a.bubblePos = 0;
           a.bubbleDoneAt = null;
           a.bubbleClosed = false;
+          if (!a.busy) {
+            a.faceReaction = detectarEmocaoTexto(next, a.funcao);
+            a.faceReactionUntil = simTime + 12;
+          }
           if (isChalet && a.id === pulpitSpeakerId) {
             dlgUserScrolled = false;
             if (chaletDlgBody) chaletDlgBody.scrollTop = 0;
@@ -1567,7 +1356,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
 
       function syncData(nextData) {
         liveData = nextData || { agents: [], messages: [], tasks: [], avaliacoes: [], title: "", subtitle: "" };
-        if (headerTitle) headerTitle.textContent = "Escritório 3D · " + (liveData.title || "Projeto");
         if (chaletRoomTitle) chaletRoomTitle.textContent = liveData.title || "Chalé 3D";
 
         var incoming = liveData.agents || [];
@@ -1592,7 +1380,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         var kept = new Set(), rebuilt = [];
         incoming.forEach(function (spec, idx) {
           kept.add(spec.id);
-          var defaultHome = isChalet ? destinoJuri(spec, idx, counters) : destinoDev(spec, idx, counters);
+          var defaultHome = destinoJuri(spec, idx, counters);
           var ag = oldMap.get(spec.id);
           if (!ag) {
             // Restaura zona persistida no Chalé se o operador já havia posicionado esse agente
@@ -1607,6 +1395,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
             ag = {
               id: spec.id, chassis: mesh.chassis, hoverGroup: mesh.hoverGroup, extraLegs: mesh.extraLegs,
               wheels: mesh.wheels, orbitRings: mesh.orbitRings, coffeeMug: mesh.coffeeMug,
+              faceCtrl: mesh.faceCtrl, chestCoreMat: mesh.chestCoreMat, faceReaction: "neutro", faceReactionUntil: 0,
               g: mesh.g, bodyGroup: mesh.bodyGroup, head: mesh.head, arms: mesh.arms, elbows: mesh.elbows,
               legs: mesh.legs, knees: mesh.knees, ears: mesh.ears, tail: mesh.tail, eyeGroups: mesh.eyeGroups, mouth: mesh.mouth,
               ring: mesh.ring, ringMat: mesh.ringMat, label: mesh.label, emoteEl: mesh.emoteEl, zzzEl: mesh.zzzEl, bubble: mesh.bubble,
@@ -1674,13 +1463,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
             }
           }
           ag.wasBusy = ag.busy;
-
-          // No modo Dev, mantém agente em sua baia; no Chalé 3D, agentes FICAM onde foram posicionados!
-          if (!isChalet && !ag.path.length) {
-            if (Math.hypot(ag.g.position.x - ag.home.x, ag.g.position.z - ag.home.z) > 0.4) {
-              moveAgentTo(ag, ag.home.x, ag.home.y, ag.home.z, ag.home.yaw);
-            }
-          }
           rebuilt.push(ag);
         });
 
@@ -1705,6 +1487,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         oldMap.forEach(function (ag, id) {
           if (!kept.has(id)) {
             scene.remove(ag.g);
+            disposeObject3D(ag.g);
             ag.label.remove();
             if (ag.emoteEl) ag.emoteEl.remove();
             if (ag.zzzEl) ag.zzzEl.remove();
@@ -1720,7 +1503,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
 
       // ---------------- Interação com [E] ou Clique no Chalé 3D ----------------
       function triggerAimInteraction() {
-        if (!isChalet || chatOpen || escMenuOpen || cameraCtrl.tvCloseup) return;
+        if (!isChalet || chatOpen || escMenuOpen) return;
         if (cameraCtrl.sitting && (!aimedTarget || aimedTarget.kind !== "object" || aimedTarget.item.type !== "seat")) {
           cameraCtrl.standUp();
           showChaletToast("Você levantou");
@@ -1740,10 +1523,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         }
         if (aimedTarget.kind === "object") {
           var it = aimedTarget.item;
-          if (it.type === "tv") {
-            cameraCtrl.enterTvCloseup();
-            return;
-          }
           if (it.type === "seat") {
             if (cameraCtrl.sitting) {
               cameraCtrl.standUp();
@@ -1791,11 +1570,6 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
             }
             return;
           }
-          if (cameraCtrl.tvCloseup) {
-            ev.preventDefault();
-            cameraCtrl.exitTvCloseup(false);
-            return;
-          }
           if (chatOpen) {
             ev.preventDefault();
             setChatOpen(false, false);
@@ -1806,7 +1580,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
           return;
         }
         if (inInput) return;
-        if (escMenuOpen || booksOpen || cameraCtrl.tvCloseup) return;
+        if (escMenuOpen || booksOpen) return;
         if (ev.key === "Enter" || ev.key === "/") {
           ev.preventDefault();
           setChatOpen(true);
@@ -1842,146 +1616,20 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         window.addEventListener("keydown", onChaletKeyDown);
       }
 
-      // Editor Mobiliário (Dev)
-      var editMode = false, selectedFurniture = null, pendingType = null, pendingMove = false, activeRoom = 0;
-      var editOutline = new T.BoxHelper(new T.Object3D(), "#e4e4e7");
-      editOutline.visible = false;
-      scene.add(editOutline);
-      function clearFurnitureSelection() {
-        selectedFurniture = null; pendingMove = false; editOutline.visible = false;
-        if (objSel) objSel.value = "";
-        if (btnMove) btnMove.disabled = true;
-        if (btnRotate) btnRotate.disabled = true;
-        if (btnDelete) btnDelete.disabled = true;
-      }
-      function syncFurnitureList() {
-        if (!objSel) return;
-        objSel.innerHTML = '<option value="">Selecione um móvel</option>';
-        furniture.filter(function (f) { return f.room === activeRoom; }).forEach(function (f) {
-          objSel.append(el("option", { value: String(f.id), text: itemNames[f.type] + " #" + f.id }));
-        });
-        if (selectedFurniture) objSel.value = String(selectedFurniture.id);
-      }
-      function pickFurniture(f) {
-        selectedFurniture = f; activeRoom = f.room;
-        roomSel.value = String(activeRoom); themeSel.value = String(rooms[activeRoom].palette);
-        editOutline.setFromObject(f.g); editOutline.visible = true; syncFurnitureList();
-        btnMove.disabled = false; btnRotate.disabled = false; btnDelete.disabled = false;
-        editMsgEl.textContent = itemNames[f.type] + " selecionado.";
-      }
-      function sectorAt(x, z) { return (z >= 0 ? 2 : 0) + (x >= 0 ? 1 : 0); }
-      function canPlace(f, x, z, angle) {
-        var r = rooms[activeRoom], wd = dims[f.type], c = Math.cos(angle), s = Math.sin(angle);
-        var hx = (Math.abs(c) * wd[0] + Math.abs(s) * wd[1]) / 2 + 0.28, hz = (Math.abs(s) * wd[0] + Math.abs(c) * wd[1]) / 2 + 0.28;
-        if (x - hx < r.x - 10.9 || x + hx > r.x + 10.9 || z - hz < r.z - 7.25 || z + hz > r.z + 7.25) return false;
-        for (var lx = -wd[0] / 2 - 0.2; lx <= wd[0] / 2 + 0.21; lx += 0.35) {
-          for (var lz = -wd[1] / 2 - 0.2; lz <= wd[1] / 2 + 0.21; lz += 0.35) {
-            if (blocked(x + c * lx + s * lz, z - s * lx + c * lz, f.id)) return false;
-          }
-        }
-        return true;
-      }
-      function furnitureChanged() {
-        rebuildGrid(); syncFurnitureList();
-        if (selectedFurniture) editOutline.setFromObject(selectedFurniture.g);
-      }
-      function editorClick(ray) {
-        if (pendingType || pendingMove) {
-          var p = new T.Vector3();
-          if (!ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -0.2), p)) return;
-          var x = Math.round(p.x * 2) / 2, z = Math.round(p.z * 2) / 2;
-          if (sectorAt(x, z) !== activeRoom) { editMsgEl.textContent = "Clique dentro de " + rooms[activeRoom].name + "."; return; }
-          var f = pendingMove ? selectedFurniture : { type: pendingType, id: -1 };
-          if (!canPlace(f, x, z, pendingMove ? f.g.rotation.y : 0)) { editMsgEl.textContent = "Posição ocupada."; return; }
-          if (pendingMove) { f.g.position.set(x, 0, z); pickFurniture(f); }
-          else pickFurniture(addFurniture(pendingType, activeRoom, x, z));
-          pendingType = null; pendingMove = false; furnitureChanged();
-          editMsgEl.textContent = "Móvel posicionado.";
-          return;
-        }
-        var hits = ray.intersectObjects(furniture.map(function (f) { return f.g; }), true);
-        if (hits.length) {
-          var found = furniture.find(function (f) { return f.id === hits[0].object.userData.furniture; });
-          if (found) pickFurniture(found);
-        }
-      }
-      if (!isChalet && btnEdit) {
-        btnEdit.onclick = function () {
-          editMode = !editMode; btnEdit.setAttribute("aria-pressed", String(editMode)); editorBox.hidden = !editMode;
-          if (editMode) { cameraCtrl.pararPercurso(); syncFurnitureList(); }
-          else { pendingType = null; clearFurnitureSelection(); }
-        };
-        roomSel.onchange = function (e) { activeRoom = Number(e.target.value); clearFurnitureSelection(); pendingType = null; themeSel.value = String(rooms[activeRoom].palette); syncFurnitureList(); cameraCtrl.focarSala(rooms[activeRoom]); };
-        themeSel.onchange = function (e) { applyPalette(activeRoom, Number(e.target.value)); };
-        objSel.onchange = function (e) { var f = furniture.find(function (x) { return x.id === Number(e.target.value); }); if (f) pickFurniture(f); else clearFurnitureSelection(); };
-        btnAdd.onclick = function () { pendingType = itemSel.value; pendingMove = false; editMsgEl.textContent = "Clique no piso de " + rooms[activeRoom].name + "."; };
-        btnMove.onclick = function () { if (!selectedFurniture) return; pendingMove = true; pendingType = null; };
-        btnCancel.onclick = function () { pendingType = null; pendingMove = false; };
-        btnRotate.onclick = function () {
-          var f = selectedFurniture; if (!f) return;
-          var ang = f.g.rotation.y + Math.PI / 2;
-          if (!canPlace(f, f.g.position.x, f.g.position.z, ang)) { editMsgEl.textContent = "Sem espaço para girar."; return; }
-          f.g.rotation.y = ang; furnitureChanged();
-        };
-        btnDelete.onclick = function () {
-          var f = selectedFurniture; if (!f) return;
-          scene.remove(f.g); furniture.splice(furniture.indexOf(f), 1);
-          clearFurnitureSelection(); furnitureChanged();
-        };
-        activitySel.onchange = function (e) {
-          var a = agentList[selectedIdx]; if (!a) return;
-          var st = e.target.value; a.state = st;
-          if (st === "meeting") moveAgentTo(a, -8.5, 0, -8.0, 0);
-          else if (st === "rest") moveAgentTo(a, -16.8, 0, -4.2, 0);
-          else moveAgentTo(a, a.home.x, 0, a.home.z, a.home.yaw);
-        };
-        btnSpeakAt.onclick = function () {
-          var a = agentList[selectedIdx]; if (!a) return;
-          var wp = cameraCtrl.walkPos;
-          moveAgentTo(a, wp ? wp.x : 0, 0, wp ? wp.z + 1.8 : 4.0, 0);
-        };
-        btnReplayBubble.onclick = function () {
-          var sel = agentList[selectedIdx]; if (!sel) return;
-          pulpitSpeakerId = sel.id; sel.bubbleClosed = false; sel.closedKey = ""; sel.bubbleDoneAt = null;
-          setBubble(sel, sel.lastText || sel.bubbleFull || (sel.name + " em " + sel.zona), true);
-        };
-        btnPause.onclick = function () { paused = !paused; btnPause.textContent = paused ? "Continuar" : "Pausar"; };
-        cmdForm.onsubmit = function (ev) {
-          ev.preventDefault();
-          var txt = cmdInput.value.trim(); if (!txt) return;
-          var sel = agentList[selectedIdx];
-          var payload = (sel && !/^@|debate/i.test(txt)) ? ("@" + sel.name + " " + txt) : txt;
-          cmdInput.value = "";
-          if (callbacks.onSend) callbacks.onSend(payload, sel);
-        };
-        btnExtra1.onclick = function () {
-          var txt = cmdInput.value.trim(), sel = agentList[selectedIdx];
-          if (!sel || !txt) return;
-          cmdInput.value = "";
-          if (callbacks.onAssignTask) callbacks.onAssignTask(sel, txt);
-        };
-        btnExtra2.onclick = function () { if (callbacks.onVerify) callbacks.onVerify(); };
-      }
-
-      var cameraCtrl = criarCamera(T, mode, {
-        host, root, canvasEl, sceneArea, hudTopRef, renderer, btnExitTv, btnFullscreen, btnFollow, btnWalk, btnZoomIn, btnZoomOut, hintEl
+      var cameraCtrl = criarCamera(T, "juri", {
+        host, root, canvasEl, sceneArea, hudTopRef, renderer, hintEl
       }, cena, {
         getAgents: function () { return agentList; },
-        selectAgent, editorClick, updateNextBtn, syncHudTop,
-        editorAtivo: function () { return editMode; },
-        fecharEditor: function () {
-          if (!isChalet && editorBox) { editMode = false; editorBox.hidden = true; btnEdit.setAttribute("aria-pressed", "false"); clearFurnitureSelection(); }
-        },
-        isUiBlocking: function () { return chatOpen || escMenuOpen || booksOpen || cameraCtrl.tvCloseup; },
+        selectAgent, updateNextBtn, syncHudTop,
+        isUiBlocking: function () { return chatOpen || escMenuOpen || booksOpen; },
         onInteract: triggerAimInteraction,
         onDialogueScroll: scrollDialogue,
         onPointerLockChange: function (locked) {
-          if (!isChalet) return;
           if (chaletLockHint) chaletLockHint.hidden = locked || chatOpen || escMenuOpen || booksOpen || Boolean(cameraCtrl.speakerFocusAgent);
           if (!locked) {
             if (expectedUnlock) {
               expectedUnlock = false;
-            } else if (!chatOpen && !escMenuOpen && !booksOpen && !cameraCtrl.tvCloseup && !cameraCtrl.speakerFocusAgent) {
+            } else if (!chatOpen && !escMenuOpen && !booksOpen && !cameraCtrl.speakerFocusAgent) {
               // Quando o usuário aperta ESC com o cursor travado, o navegador libera o Pointer Lock:
               // abrimos imediatamente o Menu do Chalé para uma resposta instantânea de ESC!
               setEscMenuOpen(true, false);
@@ -1997,10 +1645,11 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         alive = false;
         musica.stop();
         if (nostrClient) nostrClient.disconnect();
-        if (isChalet) window.removeEventListener("keydown", onChaletKeyDown);
+        window.removeEventListener("keydown", onChaletKeyDown);
         if (rafId) cancelAnimationFrame(rafId);
         cameraCtrl.disconnect();
         operadores.destroyAll();
+        disposeObject3D(scene);
         renderer.dispose();
       }
 
@@ -2015,22 +1664,14 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         elapsed += dt;
         if (!paused) {
           simTime += dt;
-          if (musica.estado.tocando) {
-            speakerGlowMat.emissiveIntensity = 0.7 + Math.sin(elapsed * 7.5) * 0.45;
-            speakerRings.forEach(function (r, idx) { var sc = 1 + Math.sin(elapsed * 7.5 + idx) * 0.07; r.scale.set(sc, sc, sc); });
-          } else {
-            speakerGlowMat.emissiveIntensity = 0.3;
-          }
-          if (isChalet) {
-            updateEnvironment(dt, elapsed, simTime, agentList);
-          }
+          updateEnvironment(dt, elapsed, simTime, agentList);
           animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, renderBubbleText, updateNextBtn, cameraCtrl.walkPos, pulpitSpeakerId);
         }
 
         cameraCtrl.update(dt, agentList[selectedIdx], localOperator);
 
-        var speakerFocusActive = Boolean(isChalet && cameraCtrl.speakerFocusAgent);
-        if (isChalet && cameraCtrl.walkPos) {
+        var speakerFocusActive = Boolean(cameraCtrl.speakerFocusAgent);
+        if (cameraCtrl.walkPos) {
           var locName = describeLocation(cameraCtrl.walkPos.x, cameraCtrl.walkPos.z);
           if (chaletLocText) chaletLocText.textContent = locName;
           if (nostrClient && nostrClient.status === "connected") {
@@ -2039,10 +1680,11 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
               yaw: cameraCtrl.yaw,
               speed: 0,
               sitting: cameraCtrl.sitting,
-              zone: locName
+              zone: locName,
+              reaction: currentReaction
             });
           }
-          aimedTarget = (chatOpen || escMenuOpen || cameraCtrl.tvCloseup || speakerFocusActive) ? null : cameraCtrl.getAimTarget(agentList);
+          aimedTarget = (chatOpen || escMenuOpen || speakerFocusActive) ? null : cameraCtrl.getAimTarget(agentList);
           if (interactPromptEl) {
             if (aimedTarget) {
               interactPromptEl.hidden = false;
@@ -2056,57 +1698,17 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
           }
           if (crosshairEl) {
             crosshairEl.classList.toggle("active", Boolean(aimedTarget));
-            crosshairEl.hidden = chatOpen || escMenuOpen || cameraCtrl.tvCloseup || speakerFocusActive;
+            crosshairEl.hidden = chatOpen || escMenuOpen || speakerFocusActive;
           }
           if (chaletLockHint) {
             chaletLockHint.hidden = cameraCtrl.pointerLocked || chatOpen || escMenuOpen || speakerFocusActive;
           }
         }
 
-        var aw = sceneArea.clientWidth, ah = sceneArea.clientHeight, tvCloseup = cameraCtrl.tvCloseup;
+        var aw = sceneArea.clientWidth, ah = sceneArea.clientHeight;
         var aimedAgentId = aimedTarget && aimedTarget.kind === "agent" ? aimedTarget.agent.id : null;
-        posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvCloseup, pulpitSpeakerId, simTime, el, isChalet, aimedAgentId, operadores.listRemotes(), speakerFocusActive);
+        posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, pulpitSpeakerId, simTime, el, true, aimedAgentId, operadores.listRemotes(), speakerFocusActive);
 
-        // Projeta a Smart TV 3D interativa somente quando em close na TV
-        var showTvOverlay = false;
-        if (tvScreenMesh && tvCloseup) {
-          tvScreenMesh.updateWorldMatrix(true, false);
-          var corners = [
-            new T.Vector3(-2.48, -1.39, 0.02),
-            new T.Vector3(2.48, -1.39, 0.02),
-            new T.Vector3(-2.48, 1.39, 0.02),
-            new T.Vector3(2.48, 1.39, 0.02)
-          ];
-          var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, behind = false;
-          corners.forEach(function (c) {
-            c.applyMatrix4(tvScreenMesh.matrixWorld).project(camera);
-            if (c.z > 1 || c.z < -1) behind = true;
-            var px = (c.x * 0.5 + 0.5) * aw, py = (-c.y * 0.5 + 0.5) * ah;
-            if (px < minX) minX = px; if (px > maxX) maxX = px;
-            if (py < minY) minY = py; if (py > maxY) maxY = py;
-          });
-          if (!behind) {
-            showTvOverlay = true;
-            var w = Math.max(360, Math.min(aw - 40, Math.max(540, maxX - minX)));
-            var h = Math.max(280, Math.min(ah - 60, Math.max(360, maxY - minY)));
-            var cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5;
-            tvOsEl.hidden = false;
-            tvOsEl.classList.remove("aa-tv-minimized");
-            tvOsEl.style.left = Math.round(Math.max(20, Math.min(aw - w - 20, cx - w * 0.5))) + "px";
-            tvOsEl.style.top = Math.round(Math.max(48, Math.min(ah - h - 20, cy - h * 0.5))) + "px";
-            tvOsEl.style.width = Math.round(w) + "px";
-            tvOsEl.style.height = Math.round(h) + "px";
-          }
-        }
-        if (!showTvOverlay) {
-          if (hasActiveVideo) {
-            tvOsEl.hidden = false;
-            tvOsEl.classList.add("aa-tv-minimized");
-          } else {
-            tvOsEl.hidden = true;
-            tvOsEl.classList.remove("aa-tv-minimized");
-          }
-        }
         renderer.render(scene, camera);
       }
 
@@ -2139,6 +1741,7 @@ import { criarClienteNostr, RACAS_CACHORRO, RELAY_PADRAO, requisicao } from "./e
         setPose: cameraCtrl.setPose,
         setTimeOfDay: setTimeOfDayUI,
         setOperatorBreed: setOperatorBreedUI,
+        setOperatorReaction: setOperatorReactionUI,
         registerSkipVote: registerSkipVote,
         previewSpeaker: previewSpeaker
       };

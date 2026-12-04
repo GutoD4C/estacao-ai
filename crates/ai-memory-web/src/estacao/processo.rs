@@ -2,12 +2,33 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::estado::Agente;
 
 pub(super) const TEMPO_MAXIMO: Duration = Duration::from_secs(30 * 60);
 const MAX_SAIDA: usize = 60_000;
+/// Teto de bytes mantidos em RAM ao capturar stdout/stderr de CLIs externas.
+/// Bytes excedentes continuam sendo drenados para não bloquear o processo filho.
+const MAX_CAPTURA_STDOUT: usize = 4 * 1024 * 1024;
+const MAX_CAPTURA_STDERR: usize = 1024 * 1024;
+
+async fn ler_pipe_limitado<R: AsyncRead + Unpin>(mut reader: R, limite: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(limite.min(16 * 1024));
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if out.len() < limite {
+                    let restante = limite - out.len();
+                    out.extend_from_slice(&buf[..n.min(restante)]);
+                }
+            }
+        }
+    }
+    out
+}
 
 /// Resposta de uma execução: texto para o chat e tokens, quando a CLI informa.
 #[derive(Debug, Default, PartialEq)]
@@ -361,7 +382,28 @@ pub(super) async fn executar_comando(
     if enviar_stdin && let Some(mut entrada) = filho.stdin.take() {
         let _ = entrada.write_all(prompt.as_bytes()).await;
     }
-    let espera = filho.wait_with_output();
+    let stdout_pipe = filho.stdout.take();
+    let stderr_pipe = filho.stderr.take();
+    let espera = async move {
+        let stdout_fut = async {
+            match stdout_pipe {
+                Some(r) => ler_pipe_limitado(r, MAX_CAPTURA_STDOUT).await,
+                None => Vec::new(),
+            }
+        };
+        let stderr_fut = async {
+            match stderr_pipe {
+                Some(r) => ler_pipe_limitado(r, MAX_CAPTURA_STDERR).await,
+                None => Vec::new(),
+            }
+        };
+        let (stdout, stderr, status) = tokio::join!(stdout_fut, stderr_fut, filho.wait());
+        status.map(|status| std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
+    };
     let saida = if let Some(limite) = limite {
         match tokio::time::timeout(limite, espera).await {
             Ok(r) => r,

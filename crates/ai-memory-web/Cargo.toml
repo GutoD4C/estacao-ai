@@ -31,7 +31,7 @@ uuid.workspace = true
 jiff.workspace = true
 futures-util.workspace = true
 portable-pty = "0.9"
-# Estação-ai: consultas de consumo e memória pelo ReaderPool::with_conn e busca YouTube via HTTP.
+# Estação-ai: consultas de consumo e memória pelo ReaderPool::with_conn e atualizações via HTTP.
 reqwest.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true

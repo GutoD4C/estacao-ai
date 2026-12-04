@@ -16,7 +16,7 @@ static LOGO: &[u8] = include_bytes!("../../../../docs/logo.png");
 /// Vendored Three.js 0.158.0 runtime for the 3D Estação environments.
 static THREE_JS: &str = include_str!("../../static/vendor/three.min.js");
 
-/// Custom 3D engine integrating Jury (Chat) and Separated Dev Bays (Projects).
+/// Chalé 3D dos chats da Estação I.A.
 static ESTACAO_3D_JS: &str = include_str!("../../static/estacao-3d.js");
 
 /// Estação page styles, kept out of the template so they can be edited alone.

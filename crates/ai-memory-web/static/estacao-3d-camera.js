@@ -1,15 +1,14 @@
 export function criarCamera(T, mode, ui, cena, acoes) {
-  var { host, root, canvasEl, sceneArea, hudTopRef, renderer, btnExitTv, btnFullscreen, btnFollow, btnWalk, btnZoomIn, btnZoomOut, hintEl } = ui;
-  var { tvMeshes, gridBounds, blocked, interactables } = cena;
-  var { getAgents, selectAgent, editorAtivo, editorClick, fecharEditor, updateNextBtn, syncHudTop, isUiBlocking, onInteract, onPointerLockChange, onDialogueScroll } = acoes;
-  var isChalet = mode === "juri";
-  var camera = new T.PerspectiveCamera(isChalet ? 60 : 43, 1, 0.1, 340);
+  var { host, root, canvasEl, sceneArea, hudTopRef, renderer, btnFullscreen, btnFollow, btnWalk, btnZoomIn, btnZoomOut, hintEl } = ui;
+  var { blocked, interactables } = cena;
+  var { getAgents, selectAgent, editorAtivo, editorClick, fecharEditor, syncHudTop, isUiBlocking, onInteract, onPointerLockChange, onDialogueScroll } = acoes;
+  var isChalet = true;
+  var camera = new T.PerspectiveCamera(60, 1, 0.1, 340);
   var ray = new T.Raycaster(), pointer = new T.Vector2();
-  var tvCloseup = false, prevCamState = null;
 
-  // Chalé: inicia em Primeira Pessoa (WASD + Mouse Look); Dev: inicia em órbita
+  // Chalé 3D: inicia em Primeira Pessoa (WASD + Mouse Look)
   var follow = false;
-  var walk = isChalet;
+  var walk = true;
   var thirdPerson = false;
   var sensitivity = 0.0024;
   var pointerLocked = false;
@@ -17,9 +16,9 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   var focusLookCurrent = new T.Vector3(0, 1.4, 0);
   var focusLookInit = false;
 
-  var theta = isChalet ? 0.18 : 0.72, phi = isChalet ? 0.94 : 0.91, dist = isChalet ? 42 : 60;
-  var target = new T.Vector3(0, 0.4, isChalet ? -1.0 : 0);
-  var playerPos = new T.Vector3(0, 0.12, isChalet ? 6.4 : 6.0);
+  var theta = 0.18, phi = 0.94, dist = 42;
+  var target = new T.Vector3(0, 0.4, -1.0);
+  var playerPos = new T.Vector3(0, 0.12, 6.4);
   var eyeHeight = 1.58;
   var yaw = 0, pitch = -0.05;
   var velY = 0, bobPhase = 0, moveSpeed = 0;
@@ -27,7 +26,6 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   var keys = new Set();
 
   function setPointerLock(want) {
-    if (!isChalet) return;
     if (want) {
       if (document.pointerLockElement !== canvasEl && canvasEl.requestPointerLock) {
         try {
@@ -45,55 +43,6 @@ export function criarCamera(T, mode, ui, cena, acoes) {
     if (onPointerLockChange) onPointerLockChange(pointerLocked);
   }
   document.addEventListener("pointerlockchange", onLockChange);
-
-  function enterTvCloseup() {
-    if (isChalet) setPointerLock(false);
-    if (!tvCloseup) {
-      prevCamState = {
-        tx: target.x, ty: target.y, tz: target.z, dist: dist, theta: theta, phi: phi,
-        walk: walk, px: playerPos.x, py: playerPos.y, pz: playerPos.z, yaw: yaw, pitch: pitch
-      };
-    }
-    walk = false;
-    follow = false;
-    if (btnWalk) { btnWalk.setAttribute("aria-pressed", "false"); btnWalk.textContent = "Entrar no espaço"; }
-    if (btnFollow) btnFollow.setAttribute("aria-pressed", "false");
-    if (fecharEditor) fecharEditor();
-    tvCloseup = true;
-    if (btnExitTv) btnExitTv.hidden = false;
-    if (updateNextBtn) updateNextBtn();
-    if (isChalet) {
-      target.set(11.35, 2.75, -2.0);
-      dist = 4.6;
-      theta = -Math.PI / 2;
-      phi = Math.PI / 2;
-    } else {
-      target.set(-23.24, 3.5, -4.0);
-      dist = 6.8;
-      theta = Math.PI / 2;
-      phi = Math.PI / 2;
-    }
-    if (hintEl) hintEl.textContent = "Smart TV · Pesquise no YouTube ou escolha música ambiente";
-  }
-
-  function exitTvCloseup(skipRestore) {
-    if (!tvCloseup) return;
-    tvCloseup = false;
-    if (btnExitTv) btnExitTv.hidden = true;
-    if (updateNextBtn) updateNextBtn();
-    if (!skipRestore && prevCamState) {
-      target.set(prevCamState.tx, prevCamState.ty, prevCamState.tz);
-      dist = prevCamState.dist;
-      theta = prevCamState.theta;
-      phi = prevCamState.phi;
-      walk = isChalet ? true : Boolean(prevCamState.walk);
-    } else if (isChalet) {
-      walk = true;
-    }
-    prevCamState = null;
-  }
-
-  if (btnExitTv) btnExitTv.onclick = function () { exitTvCloseup(false); };
 
   if (btnFullscreen) {
     btnFullscreen.onclick = function () {
@@ -118,38 +67,32 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   }
   document.addEventListener("fullscreenchange", onFsChange);
 
-  if (btnFollow) btnFollow.onclick = function () { exitTvCloseup(true); follow = !follow; btnFollow.setAttribute("aria-pressed", String(follow)); };
+  if (btnFollow) btnFollow.onclick = function () { follow = !follow; btnFollow.setAttribute("aria-pressed", String(follow)); };
   if (btnZoomIn) btnZoomIn.onclick = function () { dist = Math.max(3.2, dist * 0.85); };
   if (btnZoomOut) btnZoomOut.onclick = function () {
     dist = Math.min(85, dist / 0.85);
-    if (tvCloseup && dist > 13.5) exitTvCloseup(true);
   };
   if (btnWalk) {
     btnWalk.onclick = function () {
-      exitTvCloseup(true);
       walk = !walk;
       follow = false;
       if (btnFollow) btnFollow.setAttribute("aria-pressed", "false");
       btnWalk.setAttribute("aria-pressed", String(walk));
       btnWalk.textContent = walk ? "Sair do espaço" : "Entrar no espaço";
-      if (hintEl) hintEl.textContent = walk ? "WASD / setas para andar · mouse para olhar" : "Arraste para girar · roda para aproximar · clique em um agente ou na TV 3D";
+      if (hintEl) hintEl.textContent = walk ? "WASD / setas para andar · mouse para olhar" : "Arraste para girar · roda para aproximar · clique em um robô";
       if (walk) {
         if (fecharEditor) fecharEditor();
-        playerPos.set(0, isChalet ? 0.12 : 0, isChalet ? 6.4 : 6.0);
+        playerPos.set(0, 0.12, 6.4);
         yaw = 0;
         pitch = -0.05;
       }
     };
   }
 
-  var camPresets = isChalet
-    ? { all: [0, 4.0, 32, 0.12, 0.96] }
-    : { all: [0, 0, 60, 0.72, 0.91], coord: [-12, -9, 28, 0.65, 0.92], devs: [12, -9, 28, -0.55, 0.9], qa: [-12, 9, 28, 0.65, 0.92], docs: [12, 9, 28, -0.65, 0.92] };
+  var camPresets = { all: [0, 4.0, 32, 0.12, 0.96] };
 
   root.querySelectorAll("[data-view]").forEach(function (b) {
     b.onclick = function () {
-      if (b.dataset.view === "tv") { enterTvCloseup(); return; }
-      exitTvCloseup(true);
       walk = false;
       follow = false;
       if (btnWalk) { btnWalk.setAttribute("aria-pressed", "false"); btnWalk.textContent = "Entrar no espaço"; }
@@ -199,7 +142,7 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   canvasEl.addEventListener("pointerdown", function (e) {
     if (e.button !== 0) return;
     if (isUiBlocking && isUiBlocking()) return;
-    if (isChalet && walk && !tvCloseup) {
+    if (isChalet && walk) {
       if (pointerLocked) {
         // Clique esquerdo com cursor travado interage com o alvo na mira
         if (onInteract) onInteract();
@@ -230,7 +173,7 @@ export function criarCamera(T, mode, ui, cena, acoes) {
 
   canvasEl.addEventListener("pointerup", function (e) {
     if (drag && !drag.moved) {
-      if (isChalet && walk && !tvCloseup) {
+      if (isChalet && walk) {
         // Primeiro clique no canvas engaja o modo mouse-look (Pointer Lock) em 1ª pessoa
         setPointerLock(true);
         drag = null;
@@ -239,12 +182,6 @@ export function criarCamera(T, mode, ui, cena, acoes) {
       var rect = canvasEl.getBoundingClientRect();
       pointer.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
       ray.setFromCamera(pointer, camera);
-      var tvHits = ray.intersectObjects(tvMeshes, true);
-      if (tvHits.length) {
-        enterTvCloseup();
-        drag = null;
-        return;
-      }
       if (editorAtivo && editorAtivo()) { editorClick(ray); drag = null; return; }
       var hits = ray.intersectObjects(getAgents().map(function (a) { return a.g; }), true);
       if (hits.length) { selectAgent(hits[0].object.userData.agentIndex || 0); }
@@ -262,7 +199,6 @@ export function criarCamera(T, mode, ui, cena, acoes) {
     e.preventDefault();
     if (!walk) {
       dist = Math.max(3.2, Math.min(85, dist + e.deltaY * 0.035));
-      if (tvCloseup && dist > 13.5) exitTvCloseup(true);
     }
   }, { passive: false });
 
@@ -288,7 +224,7 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   }
 
   function getAimTarget(agents) {
-    if (!isChalet || !walk || tvCloseup) return null;
+    if (!isChalet || !walk) return null;
     // Raycast a partir do centro da tela (mira em 1ª/3ª pessoa)
     ray.setFromCamera(new T.Vector2(0, 0), camera);
     var best = null, bestScore = Infinity;
@@ -337,7 +273,7 @@ export function criarCamera(T, mode, ui, cena, acoes) {
 
   var jumpOffset = 0;
   function update(dt, selectedAgent, localOperator) {
-    if (isChalet && speakerFocusAgent && !tvCloseup) {
+    if (isChalet && speakerFocusAgent) {
       if (localOperator) localOperator.setFirstPersonMode(true);
       var sp = speakerFocusAgent.g.position;
       var syaw = speakerFocusAgent.g.rotation.y || 0;
@@ -465,7 +401,7 @@ export function criarCamera(T, mode, ui, cena, acoes) {
   if (!isChalet) camera.position.set(38, 44, 48);
 
   return {
-    camera, update, enterTvCloseup, exitTvCloseup, pararPercurso, focarSala,
+    camera, update, pararPercurso, focarSala,
     setPointerLock, sitAt, standUp, getAimTarget,
     setSpeakerFocus: function (ag) {
       speakerFocusAgent = ag || null;
@@ -477,7 +413,6 @@ export function criarCamera(T, mode, ui, cena, acoes) {
     setSensitivity: function (v) { sensitivity = Math.max(0.0008, Math.min(0.007, Number(v) || 0.0024)); },
     get sensitivity() { return sensitivity; },
     get pointerLocked() { return pointerLocked; },
-    get tvCloseup() { return tvCloseup; },
     get sitting() { return sitting; },
     get walkPos() { return walk ? playerPos : null; },
     get yaw() { return yaw; },

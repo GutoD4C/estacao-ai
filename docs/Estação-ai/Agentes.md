@@ -7,7 +7,7 @@ data-base: 04/12/2026
 Na tela **Modelos de IA** (rotas `/web/modelos` e `/web/agentes`) você gerencia as ferramentas detectadas na máquina (Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Pi, Ollama…) e organiza **LLMs CLI diretas** e **Agentes** com cadastros e seletores independentes.
 
 ## Separação entre LLMs CLI (Projetos) e Agentes de Chat
-A partir da versão **1.8.13**, a Estação-ai mantém os destinos de execução de **Projetos** e **Chat** estritamente isolados, impedindo envio cruzado entre os dois grupos:
+A Estação-ai mantém os destinos de execução de **Projetos** e **Chat** estritamente isolados, impedindo envio cruzado entre os dois grupos:
 
 - **LLMs CLI diretas e equipe de Projetos:** atuam dentro da pasta real do repositório, com acesso à memória do projeto e suporte tanto ao **Modo LLMs CLI direto** quanto ao **Modo Agentes** (Pensador + especialistas + quadro de tarefas).
 - **Agentes de Chat:** atuam apenas nas salas de **Chat 2D** e no **Chalé 3D**, com prompt leve voltado para conversas, reflexão e debates, sem editar arquivos de projetos.

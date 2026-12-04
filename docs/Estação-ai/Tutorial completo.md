@@ -1,16 +1,16 @@
 # Tutorial da Estação I.A
 
-Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.8.13**.
+Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.0.0**.
 
 ## 1. Instalação e execução
 
-**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/estacao-ai_1.8.13_amd64.deb)
+**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb)
 
 ```sh
-sudo apt install ./estacao-ai_1.8.13_amd64.deb
+sudo apt install ./estacao-ai_1.0.0_amd64.deb
 ```
 
-**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.13/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
+**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
 
 O instalador cria o atalho executando `estacao-ai app`. Ele inicia o serviço local em loopback (`127.0.0.1:49374`, usado apenas pelo painel web, MCP e hooks locais) e abre a **Estação I.A em uma guia normal do seu navegador padrão** (Google Chrome, Edge ou Firefox, sem janela isolada). Você também pode acessar diretamente em [http://127.0.0.1:49374/web/chat](http://127.0.0.1:49374/web/chat). Quando houver uma nova release no GitHub, o topo do painel exibe o botão **Atualizar agora** com verificação `SHA256SUMS.txt`.
 
@@ -70,17 +70,16 @@ Abra o **Chat 2D** para interagir em modo texto leve. Mencione agentes com `@Nom
 ### Chalé 3D imersivo
 Clique em **Entrar no Chalé 3D** para vivenciar o debate em um ambiente 3D estilizado:
 - **Controles**: **WASD** para mover, **Mouse** para direcionar a visão, **Enter** ou **/** para abrir o chat, **Q** para avançar nos diálogos e **ESC** para acessar opções ou sair.
-- **Personagens caninos**: os agentes ganham avatares de cachorros amigáveis em suas cores naturais originais, divididos em 10 raças: **Caramelo**, **Salsicha**, **Bulldog**, **Shih-tzu**, **Poodle**, **Husky Siberiano**, **Golden Retriever**, **Dálmata**, **Corgi** e **Shiba Inu**.
+- **Robôs com tela facial**: os agentes ganham avatares de robôs com tela LED no rosto que exibe reações como feliz, raiva, pensando, surpreso, curioso, triste e dormindo, divididos em 10 modelos: **Atlas**, **Volt**, **Nova**, **Rex**, **Luna**, **Cypher**, **Solaris**, **Echo**, **Brio** e **Zen**.
 - **Estante de Conhecimento (Livros)**: aproxime-se da estante do Chalé e pressione **E** (ou abra pelo menu **ESC**) para folhear livros com tarefas concluídas, páginas da memória e cadernos de debate.
-- **Comportamento e ambientação**: os cães descansam em almofadas aconchegantes pelo piso ou nos bancos de tora da fogueira externa, e podem segurar canecas e saborear café durante as discussões.
-- **Foco de câmera e diálogo**: durante as falas, a câmera foca dinamicamente no cachorro que está discursando e exibe o texto lateral com suporte a rolagem do mouse e avanço pelo **Q**. Em salas compartilhadas, pular ou avançar falas exige o consenso dos participantes presentes.
-- **Smart TV 3D**: pesquise vídeos do YouTube diretamente na interface da TV (busca HTTP nativa integrada) ou reproduza sons ambientes (fogueira, chuva, Lo-Fi relaxante).
+- **Comportamento e ambientação**: os robôs descansam em almofadas aconchegantes pelo piso ou nos bancos de tora da fogueira externa, e podem segurar canecas durante as discussões.
+- **Foco de câmera e diálogo**: durante as falas, a câmera foca dinamicamente no robô que está discursando e exibe o texto lateral com suporte a rolagem do mouse e avanço pelo **Q**. Em salas compartilhadas, pular ou avançar falas exige o consenso dos participantes presentes.
 
-![Vista do Chalé 3D com personagens caninos e Smart TV](../images/modelo-001/chale.png)
+![Vista do Chalé 3D com robôs expressivos](../images/modelo-001/chale.png)
 
-## 5. Projetos 2D de Alta Performance
+## 5. Projetos de Alta Performance
 
-A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de código, com uma interface exclusivamente **2D** de alta velocidade (o ambiente 3D é desativado para projetos, garantindo foco e baixo consumo de recursos).
+A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de código, com uma interface rápida e direta para planejar, delegar tarefas e operar múltiplos terminais no repositório real.
 
 ![Ambiente de Projetos com chat do Pensador, painel lateral TAREFAS e terminais](../images/modelo-001/projeto.png)
 
@@ -90,7 +89,7 @@ No topo de cada projeto, alterne livremente entre dois modos de operação:
 - **Modo LLMs CLI direto**: converse diretamente com Codex, Claude Code, Gemini, Antigravity, OpenCode ou Ollama na pasta do projeto sem fracionar em papéis ou tarefas, escolhendo a LLM ativa pela barra superior ou via `@Nome`.
 
 ### Multi-Terminal PTY Integrado (aba Terminal do projeto)
-Na versão **1.8.13**, o Multi-Terminal fica concentrado na aba **Terminal** de cada projeto (a rota antiga `/terminal` redireciona para **Projetos**):
+O Multi-Terminal fica concentrado na aba **Terminal** de cada projeto (a rota antiga `/terminal` redireciona para **Projetos**):
 - **PTY real interativo (`portable-pty` + `xterm.js`)**: até **16 sessões interativas simultâneas**, `scrollback` de 256 KiB e redimensionamento automático.
 - **Layouts 1x, 2x e 4x**: alterne entre terminal único (`1x`), dois terminais lado a lado (`2x`) ou grade com até quatro terminais simultâneos (`4x`).
 - **Controle completo por aba**: diretório de trabalho (`cwd`) independente já na pasta do projeto, renomeação, `Ctrl+C` e zoom de fonte.
@@ -111,4 +110,4 @@ Os agentes utilizam o sistema de memória persistente da Estação:
 | O QR Code NIP-46 expirou | Limite de tempo de segurança (2 minutos) atingido | Clique em gerar novo QR Code e aprove a autorização no aplicativo do celular. |
 | Precisa atualizar para a última versão | Nova release disponível no GitHub | Clique em **Atualizar agora** na barra superior do painel ou execute `estacao-ai upgrade`. |
 
-Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.8.13](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.13).
+Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.0).

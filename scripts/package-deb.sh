@@ -5,8 +5,8 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(awk -F'"' '/^\[workspace\.package\]/{f=1} f&&/^version[[:space:]]*=/{print $2; exit}' "${REPO_DIR}/Cargo.toml")"
-# Epoch 1 evita downgrade no APT para usuários vindos do .deb 3.4.9 (tag estacao-001.2).
-DEB_EPOCH="${DEB_EPOCH:-1}"
+# A versão oficial 1.0.0 sucede os pacotes de desenvolvimento 1:1.x e 1:3.x.
+DEB_EPOCH="${DEB_EPOCH:-2}"
 DEB_VERSION="${DEB_EPOCH:+${DEB_EPOCH}:}${VERSION}"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 BIN_PATH="${REPO_DIR}/target/release/estacao-ai"

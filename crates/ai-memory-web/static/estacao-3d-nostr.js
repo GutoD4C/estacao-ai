@@ -303,17 +303,17 @@ export async function lerConvite(event) {
     dono_npub:dono, compartilhado_por:dono, membros_npub:p.membros_npub.filter(validarNpub)};
 }
 
-export const RACAS_CACHORRO = [
-  { id: "caramelo", nome: "Caramelo", desc: "Vira-lata caramelo clássico, orelhas espertas e rabo alegre", cor: "#c8823c" },
-  { id: "salsicha", nome: "Salsicha", desc: "Dachshund alongado, patinhas curtas e orelhas compridas", cor: "#6b3e26" },
-  { id: "bulldog", nome: "Bulldog", desc: "Robusto, focinho largo expressivo e porte firme", cor: "#b58b67" },
-  { id: "shiitsu", nome: "Shih-tzu", desc: "Peludo fofinho com orelhas longas e topete charmoso", cor: "#d8ccb8" },
-  { id: "poodle", nome: "Poodle", desc: "Elegante, topete cacheado e pompons fofos", cor: "#e7e2da" },
-  { id: "husky", nome: "Husky Siberiano", desc: "Pelagem cinza e branca marcante com olhos azuis e orelhas pontudas", cor: "#7a8694" },
-  { id: "golden", nome: "Golden Retriever", desc: "Dourado acolhedor, orelhas macias caídas e sorriso simpático", cor: "#d9a24c" },
-  { id: "dalmata", nome: "Dálmata", desc: "Branco clássico com pintinhas pretas e coleira vermelha", cor: "#f4f4f5" },
-  { id: "corgi", nome: "Corgi", desc: "Patinhas curtas, orelhas grandes eretas e peito branquinho", cor: "#d9823b" },
-  { id: "shiba", nome: "Shiba Inu", desc: "Ruivo vibrante com bochechas creme e rabinho enrolado", cor: "#c96a2b" }
+export const MODELOS_ROBO = [
+  { id: "atlas",   nome: "Atlas",   desc: "Robô assistente clássico prateado com visor ciano expressivo", cor: "#38bdf8" },
+  { id: "volt",    nome: "Volt",    desc: "Chassi amarelo energético com antenas duplas e LED vibrante", cor: "#facc15" },
+  { id: "nova",    nome: "Nova",    desc: "Acabamento branco futurista com halo violeta luminoso", cor: "#8b5cf6" },
+  { id: "rex",     nome: "Rex",     desc: "Robô robusto vermelho e grafite com sensores angulares", cor: "#dc2626" },
+  { id: "luna",    nome: "Luna",    desc: "Companheiro arredondado rosa-pérola com visor gentil", cor: "#f472b6" },
+  { id: "cypher",  nome: "Cypher",  desc: "Chassi escuro analítico com radar e visor esmeralda", cor: "#10b981" },
+  { id: "solaris", nome: "Solaris", desc: "Robô dourado acolhedor com coroa tripla de antenas", cor: "#f5c563" },
+  { id: "echo",    nome: "Echo",    desc: "Estilo retrô prateado com visor amplo azul celeste", cor: "#60a5fa" },
+  { id: "brio",    nome: "Brio",    desc: "Compacto laranja e titânio, ágil e expressivo", cor: "#fb923c" },
+  { id: "zen",     nome: "Zen",     desc: "Domo turquesa sereno com barbatana estabilizadora", cor: "#2dd4bf" }
 ];
 
 export function encurtarNpub(npub) {
@@ -337,7 +337,7 @@ export function carregarConfigNostr() {
     enabled: false,
     relayUrl: RELAY_PADRAO,
     displayName: "Operador",
-    breed: "caramelo",
+    breed: "atlas",
     npub: "",
     pubkeyHex: "",
     accent: "#34d399",
@@ -533,7 +533,8 @@ export function criarClienteNostr(opts) {
           id: peerId,
           npub: payload.npub || "",
           name: payload.name || "Operador",
-          breed: payload.breed || "caramelo",
+          breed: payload.breed || "atlas",
+          reaction: payload.reaction || "neutro",
           role: "Operador (Nostr)",
           accent: payload.accent || "#38bdf8",
           pos: payload.pos || { x: 0, y: 0.15, z: 6.4 },
@@ -596,7 +597,8 @@ export function criarClienteNostr(opts) {
         sessionId: config.sessionId,
         npub: config.npub || "",
         name: config.displayName || "Operador",
-        breed: config.breed || "caramelo",
+        breed: config.breed || "atlas",
+        reaction: state.reaction || config.reaction || "neutro",
         accent: config.accent || "#34d399",
         pos: state.pos,
         yaw: state.yaw,

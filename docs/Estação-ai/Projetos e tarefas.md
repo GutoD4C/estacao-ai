@@ -28,15 +28,15 @@ No topo do projeto expandido (e no modal de configuração), você pode alternar
 - Sempre que uma LLM executa em uma pasta de projeto, a Estação vincula automaticamente o escopo de memória, grava o registro em `sessions/estacao-<id>.md` e promove regras marcadas com `REGRA_PROJETO: <Título> | <Descrição>` para `_rules/<slug>.md` no Grafo de Conhecimento.
 - Se algum projeto antigo ficou dividido ou acumulou pastas temporárias, organize com `estacao-ai merge-project`, `estacao-ai rename-project` e `estacao-ai purge-project`.
 
-## Workspace 2D de alta performance
-O ambiente de projetos é estritamente 2D (sem renderização 3D, garantindo agilidade e baixo uso de memória e CPU). A interface se organiza em:
+## Workspace de alta performance
+O ambiente de projetos foi projetado para agilidade, foco e baixo uso de memória e CPU. A interface se organiza em:
 
 - **Esquerda (Equipe & Status)**: lista as LLMs CLI e agentes do projeto, indicando o estado ao vivo (`online`, `executando`, `ocioso` ou `hibernando/zzz` caso o proprietário esteja offline em projetos compartilhados).
 - **Centro (Chat e aba Terminal)**: alterna entre o chat principal (Pensador ou LLMs CLI diretas) e a aba **Terminal** do projeto.
 - **Direita (Painel Lateral TAREFAS)**: no Modo Agentes, exibe a lista dinâmica de tarefas com acompanhamento em tempo real, status, botão `+ Nova tarefa`, reatribuição e logs completos de cada entrega.
 
 ## Multi-Terminal PTY integrado
-A partir da versão **1.8.13**, o Multi-Terminal fica concentrado na aba **Terminal** de cada projeto (a rota global antiga `/terminal` redireciona automaticamente para **Projetos**):
+O Multi-Terminal fica concentrado na aba **Terminal** de cada projeto (a rota global antiga `/terminal` redireciona automaticamente para **Projetos**):
 
 - **PTY interativo real**: backend persistente baseado em `portable-pty` com emulador `xterm.js` + `FitAddon` embutido, suportando até **16 sessões interativas simultâneas**, stream SSE em tempo real (`scrollback` de 256 KiB por sessão) e redimensionamento automático.
 - **Layouts 1x, 2x e 4x**: trabalhe com um terminal em tela cheia (`1x`), dois lado a lado (`2x`) ou grade de até quatro terminais simultâneos (`4x`).
