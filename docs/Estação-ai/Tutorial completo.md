@@ -70,17 +70,16 @@ Abra o **Chat 2D** para interagir em modo texto leve. Mencione agentes com `@Nom
 ### Chalé 3D imersivo
 Clique em **Entrar no Chalé 3D** para vivenciar o debate em um ambiente 3D estilizado:
 - **Controles**: **WASD** para mover, **Mouse** para direcionar a visão, **Enter** ou **/** para abrir o chat, **Q** para avançar nos diálogos e **ESC** para acessar opções ou sair.
-- **Personagens caninos**: os agentes ganham avatares de cachorros amigáveis em suas cores naturais originais, divididos em 10 raças: **Caramelo**, **Salsicha**, **Bulldog**, **Shih-tzu**, **Poodle**, **Husky Siberiano**, **Golden Retriever**, **Dálmata**, **Corgi** e **Shiba Inu**.
+- **Robôs com tela facial**: os agentes ganham avatares de robôs com tela LED no rosto que exibe reações como feliz, raiva, pensando, surpreso, curioso, triste e dormindo, divididos em 10 modelos: **Atlas**, **Volt**, **Nova**, **Rex**, **Luna**, **Cypher**, **Solaris**, **Echo**, **Brio** e **Zen**.
 - **Estante de Conhecimento (Livros)**: aproxime-se da estante do Chalé e pressione **E** (ou abra pelo menu **ESC**) para folhear livros com tarefas concluídas, páginas da memória e cadernos de debate.
-- **Comportamento e ambientação**: os cães descansam em almofadas aconchegantes pelo piso ou nos bancos de tora da fogueira externa, e podem segurar canecas e saborear café durante as discussões.
-- **Foco de câmera e diálogo**: durante as falas, a câmera foca dinamicamente no cachorro que está discursando e exibe o texto lateral com suporte a rolagem do mouse e avanço pelo **Q**. Em salas compartilhadas, pular ou avançar falas exige o consenso dos participantes presentes.
-- **Smart TV 3D**: pesquise vídeos do YouTube diretamente na interface da TV (busca HTTP nativa integrada) ou reproduza sons ambientes (fogueira, chuva, Lo-Fi relaxante).
+- **Comportamento e ambientação**: os robôs descansam em almofadas aconchegantes pelo piso ou nos bancos de tora da fogueira externa, e podem segurar canecas durante as discussões.
+- **Foco de câmera e diálogo**: durante as falas, a câmera foca dinamicamente no robô que está discursando e exibe o texto lateral com suporte a rolagem do mouse e avanço pelo **Q**. Em salas compartilhadas, pular ou avançar falas exige o consenso dos participantes presentes.
 
-![Vista do Chalé 3D com personagens caninos e Smart TV](../images/modelo-001/chale.png)
+![Vista do Chalé 3D com robôs expressivos](../images/modelo-001/chale.png)
 
-## 5. Projetos 2D de Alta Performance
+## 5. Projetos de Alta Performance
 
-A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de código, com uma interface exclusivamente **2D** de alta velocidade (o ambiente 3D é desativado para projetos, garantindo foco e baixo consumo de recursos).
+A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de código, com uma interface rápida e direta para planejar, delegar tarefas e operar múltiplos terminais no repositório real.
 
 ![Ambiente de Projetos com chat do Pensador, painel lateral TAREFAS e terminais](../images/modelo-001/projeto.png)
 

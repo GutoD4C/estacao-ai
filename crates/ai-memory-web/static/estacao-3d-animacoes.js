@@ -26,48 +26,43 @@ export function animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, rend
       (1 - smoothstep((coffeePhase - 2.35) / 1.15)) : 0;
     if (a.coffeeMug) a.coffeeMug.visible = sippingLounge;
 
-    // Olhos: fechados dormindo (zzz) quando hibernando, piscar natural quando acordado!
-    if (a.eyeGroups && a.eyeGroups.length) {
-      var eyeScaleY = 1.0;
-      if (isHibernating) {
-        eyeScaleY = 0.08;
-      } else {
-        var blinkCycle = (elapsed + i * 1.37) % 4.2;
-        var blinkOpen = 0.09 + 0.91 * smoothstep(Math.abs(blinkCycle - 4.05) / 0.11);
-        eyeScaleY = blinkOpen * (1.0 - sip * 0.54);
-      }
-      a.eyeGroups.forEach(function (eg) { eg.scale.y = eyeScaleY; });
-    }
-
-    // Abanar o rabo (rápido falando/andando, suave relaxado, quietinho dormindo!)
-    if (a.tail) {
-      if (isHibernating) {
-        a.tail.rotation.y *= 0.88;
-      } else {
-        var wagSpd = isSpeaking ? 13 : (isWalking ? 11 : (a.busy ? 8 : 4.2));
-        var wagAmp = isSpeaking ? 0.55 : (isWalking ? 0.42 : 0.25);
-        a.tail.rotation.y = Math.sin(elapsed * wagSpd + i * 1.7) * wagAmp;
-      }
-    }
-
-    // Orelhas expressivas
+    // Antenas expressivas
     if (a.ears && a.ears.length) {
       var earRate = isWalking ? 10.2 : (isSpeaking ? 7 : 2);
-      var earBob = isHibernating ? -0.18 : Math.sin(elapsed * earRate + i) * (isWalking || isSpeaking ? 0.09 : 0.03);
+      var earBob = isHibernating ? -0.18 : Math.sin(elapsed * earRate + i) * (isWalking || isSpeaking ? 0.11 : 0.03);
       a.ears.forEach(function (ep, ei) {
         ep.rotation.x = earBob * (ei === 0 ? 1 : 0.85);
       });
     }
 
-    // Movimento de boca enquanto fala
-    if (a.mouth) {
-      var typingNow = isSpeaking && ((a.bubblePos || 0) < (a.bubbleFull || "").length || a.busy);
-      if (typingNow && !a.busy) {
-        a.mouth.scale.y = 0.75 + Math.abs(Math.sin(elapsed * 16 + i)) * 2.2;
-        a.mouth.scale.x = 0.92 + Math.cos(elapsed * 11 + i) * 0.14;
-      } else {
-        a.mouth.scale.set(1, 1, 1);
+    // Tela facial LED do robô (reações dinâmicas: feliz, raiva, pensando, surpreso, triste, curioso, café, dormindo)
+    var typingNow = isSpeaking && ((a.bubblePos || 0) < (a.bubbleFull || "").length || a.busy);
+    if (a.faceCtrl) {
+      var blinkCycle = (elapsed + i * 1.37) % 4.2;
+      var isBlink = blinkCycle > 4.06;
+      var curExpr = "neutro";
+      if (isHibernating) {
+        curExpr = "dormindo";
+      } else if (a.busy) {
+        curExpr = "pensando";
+      } else if (isSpeaking && a.faceReaction && a.faceReaction !== "neutro") {
+        curExpr = a.faceReaction;
+      } else if (simTime < (a.faceReactionUntil || 0) && a.faceReaction) {
+        curExpr = a.faceReaction;
+      } else if (sippingLounge) {
+        curExpr = "cafe";
+      } else if (simTime < (a.waveUntil || 0)) {
+        curExpr = "feliz";
+      } else if (a.nearOperator) {
+        curExpr = "curioso";
       }
+      var talkLvl = typingNow && !a.busy ? (0.4 + Math.abs(Math.sin(elapsed * 14 + i)) * 0.6) : 0;
+      a.faceCtrl.render(curExpr, {
+        blink: isBlink,
+        talking: typingNow && !a.busy,
+        talkLevel: talkLvl,
+        phase: elapsed + i * 0.7
+      });
     }
 
     var bodyTargetY = 0, bodyTargetTilt = 0;
@@ -115,7 +110,7 @@ export function animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, rend
       a.head.rotation.x *= 0.85;
       a.head.rotation.z *= 0.85;
     } else {
-      var sitting = Boolean(a.seat) && (a.state === "seat" || a.state === "work" || a.state === "campfire" || a.state === "tv" || a.state === "coffee" || a.state === "speak");
+      var sitting = Boolean(a.seat) && (a.state === "seat" || a.state === "work" || a.state === "campfire" || a.state === "coffee" || a.state === "speak");
       var onCampfireBench = a.zoneId === "fogueira";
       if (sitting) {
         // Sobre as almofadas internas (y ~ 0.36) ou bancos da fogueira (y ~ 0.52)
@@ -176,10 +171,11 @@ export function animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, rend
         a.g.rotation.y += diff * Math.min(1, dt * 5.5);
       }
 
-      // Expressive head-tracking & cute dog head tilt when listening!
+      // Head-tracking expressivo do robô quando o operador se aproxima
       var headYawTarget = Math.sin(elapsed * 0.9 + i) * 0.08;
       var headPitchTarget = isSpeaking ? Math.sin(elapsed * 3.4 + i) * 0.07 : (sip * 0.17);
       var headTiltTarget = isSpeaking ? Math.sin(elapsed * 2.1 + i) * 0.06 : -0.09 * sip;
+      a.nearOperator = false;
       if (!isSpeaking && operatorPos && !sippingLounge) {
         var hdx = operatorPos.x - a.g.position.x, hdz = operatorPos.z - a.g.position.z;
         var hDist = Math.hypot(hdx, hdz);
@@ -188,7 +184,10 @@ export function animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, rend
           var rel = ((worldAngle - a.g.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
           if (Math.abs(rel) < 1.15) {
             headYawTarget = Math.max(-0.72, Math.min(0.72, rel));
-            if (hDist < 4.5) headTiltTarget = 0.09; // tombadinha curiosa de cachorro!
+            if (hDist < 4.5) {
+              headTiltTarget = 0.09;
+              a.nearOperator = true;
+            }
           }
         }
       }
@@ -275,7 +274,7 @@ export function animarAgentes(agentList, selectedIdx, dt, elapsed, simTime, rend
   });
 }
 
-export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvCloseup, pulpitSpeakerId, simTime, el, isChaletFp, aimedAgentId, remoteOperators, speakerFocusActive) {
+export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, pulpitSpeakerId, simTime, el, isChaletFp, aimedAgentId, remoteOperators, speakerFocusActive) {
   agentList.forEach(function (a, i) {
     var headH = a.hibernando ? 1.05 : (a.seat ? 1.52 : 1.72);
     var headWorld = a.g.position.clone().add(new T.Vector3(0, headH, 0));
@@ -287,7 +286,7 @@ export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvC
     var isAimed = aimedAgentId && aimedAgentId === a.id;
 
     var ocultarPorDist = isChaletFp && !isSpeaker && !a.busy && !isAimed && (speakerFocusActive || dist > 14.5);
-    a.label.hidden = fora || ocultarPorDist || tvCloseup || (speakerFocusActive && isSpeaker);
+    a.label.hidden = fora || ocultarPorDist || (speakerFocusActive && isSpeaker);
     if (!a.label.hidden) {
       a.label.style.left = sx + "px";
       a.label.style.top = sy + "px";
@@ -304,7 +303,7 @@ export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvC
 
     // Efeito visual animado Zzz flutuando sobre agentes dormindo (hibernação)
     if (a.zzzEl) {
-      var showZzz = Boolean(a.hibernando) && !tvCloseup && !fora && dist < 18 && !speakerFocusActive;
+      var showZzz = Boolean(a.hibernando) && !fora && dist < 18 && !speakerFocusActive;
       a.zzzEl.hidden = !showZzz;
       if (showZzz) {
         a.zzzEl.style.left = (sx + 18) + "px";
@@ -312,7 +311,7 @@ export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvC
       }
     }
 
-    var mostrarBalao = !isChaletFp && !tvCloseup && !fora && isSpeaker && dist < 34;
+    var mostrarBalao = !isChaletFp && !fora && isSpeaker && dist < 34;
     a.bubble.hidden = !mostrarBalao;
     if (mostrarBalao) {
       a.bubble.style.left = Math.max(170, Math.min(aw - 170, sx)) + "px";
@@ -321,7 +320,7 @@ export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvC
     }
 
     if (a.emoteEl) {
-      var showEmote = !tvCloseup && !fora && simTime < (a.emoteUntil || 0) && dist < 24 && !speakerFocusActive;
+      var showEmote = !fora && simTime < (a.emoteUntil || 0) && dist < 24 && !speakerFocusActive;
       a.emoteEl.hidden = !showEmote;
       if (showEmote) {
         a.emoteEl.style.left = sx + "px";
@@ -335,7 +334,7 @@ export function posicionarRotulos(T, agentList, selectedIdx, camera, aw, ah, tvC
     var wp = op.g.position.clone().add(new T.Vector3(0, 1.75, 0));
     var pr = wp.project(camera);
     var out = pr.z > 1 || pr.z < -1 || Math.abs(pr.x) > 1.05 || Math.abs(pr.y) > 1.05;
-    op.label.hidden = out || tvCloseup || speakerFocusActive;
+    op.label.hidden = out || speakerFocusActive;
     if (!op.label.hidden) {
       op.label.style.left = ((pr.x * 0.5 + 0.5) * aw) + "px";
       op.label.style.top = ((-pr.y * 0.5 + 0.5) * ah) + "px";

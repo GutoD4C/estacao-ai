@@ -22,7 +22,7 @@ Os seguintes módulos e componentes centrais do repositório têm como base o tr
 
 Sobre essa base, a **Estação I.A** adiciona a camada visual e de orquestração multi-agentes (em `crates/ai-memory-web/src/estacao/` e ativos associados):
 
-- Salas de **Chat 2D** e **Chalé 3D** com personagens caninos, debates estruturados, avaliação do Mediador e **Estante de Conhecimento**.
+- Salas de **Chat 2D** e **Chalé 3D** com robôs de tela facial expressiva, debates estruturados, avaliação do Mediador e **Estante de Conhecimento**.
 - **Projetos 2D** com coordenação pelo **Pensador**, painel dinâmico de **TAREFAS** e **Multi-Terminal** integrado.
 - Autenticação, presença e compartilhamento de salas via **Nostr** (`npub`/`nsec`/NIP-46/NIP-07).
 - Detecção automática de CLIs de IA, catálogo de papéis, consumo e empacotamento desktop.

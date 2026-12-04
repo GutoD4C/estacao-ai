@@ -1,6 +1,7 @@
+import { normalizarModeloRobo } from "./estacao-3d-avatares.js";
 import { cookie } from "./estacao-cookie.js";
 import {
-  RACAS_CACHORRO, validarNpub, encurtarNpub, entrarNostr, sairNostr, contaAtiva, restaurarDispositivo,
+  MODELOS_ROBO, validarNpub, encurtarNpub, entrarNostr, sairNostr, contaAtiva, restaurarDispositivo,
   temNip07, temAssinador, npubToHex, RELAY_PADRAO, requisicao, criarClienteNostr,
   chaveConvite, conviteValido, lerConvite, limparSessao, definirAoPerderSessao
 } from "./estacao-3d-nostr.js";
@@ -174,6 +175,7 @@ function atualizarRedeContatos(){
   });
   redeContatos.connect();
   pulso=setInterval(function(){
+    if(document.hidden)return;
     if(redeContatos.status==="offline" || redeContatos.status==="error")redeContatos.connect();
     else if(autores.length)redeContatos.publishPresence({});
   },8000);
@@ -190,11 +192,11 @@ function atualizarIndicadoresRede(st){
 }
 var lastPresenceSent="";
 
-function racaInfo(id){
-  return RACAS_CACHORRO.find(function(r){return r.id===id;})||RACAS_CACHORRO[0];
+function roboInfo(id){
+  return MODELOS_ROBO.find(function(r){return r.id===normalizarModeloRobo(id);})||MODELOS_ROBO[0];
 }
 function perfilNostr(){
-  return (E&&E.nostr_perfil)||{npub:"",pubkey_hex:"",apelido:"",raca_cachorro:"caramelo",relay_url:RELAY_PADRAO,autenticado:false};
+  return (E&&E.nostr_perfil)||{npub:"",pubkey_hex:"",apelido:"",modelo_robo:"atlas",relay_url:RELAY_PADRAO,autenticado:false};
 }
 function meuNpub(){
   return String(perfilNostr().npub||"").trim();
@@ -553,12 +555,12 @@ document.addEventListener("keydown",function(ev){
 
 function botaoContaNostr(){
   var pf=perfilNostr();
-  var rc=racaInfo(pf.raca_cachorro);
+  var rc=roboInfo(pf.modelo_robo||pf.raca_cachorro);
   var nCont=contatosNostr().length;
   return h("button",{
     type:"button",
     class:"secondary-button nostr-account-pill",
-    title:"Conta Nostr ("+pf.npub+") · Contatos e raça do cachorro",
+    title:"Conta Nostr ("+pf.npub+") · Contatos e modelo de robô",
     onclick:abrirModalNostr
   },[
     h("span",{class:"dot dot-ok"}),
@@ -576,7 +578,7 @@ function abrirModalNostr(){
     var salvo={
       apelido:pf.apelido||"Operador",
       relay:pf.relay_url||RELAY_PADRAO,
-      raca:pf.raca_cachorro||"caramelo"
+      raca:normalizarModeloRobo(pf.modelo_robo||pf.raca_cachorro)
     };
     var apelido=h("input",{value:salvo.apelido,placeholder:"Seu nome de exibição"});
     var relay=h("input",{value:salvo.relay,placeholder:RELAY_PADRAO});
@@ -596,7 +598,7 @@ function abrirModalNostr(){
 
     var racaWrap=h("div",{class:"chips"});
     function renderRacas(){
-      racaWrap.replaceChildren.apply(racaWrap,RACAS_CACHORRO.map(function(rc){
+      racaWrap.replaceChildren.apply(racaWrap,MODELOS_ROBO.map(function(rc){
         return h("button",{
           type:"button",
           class:"chip"+(racaAtual===rc.id?" sel":""),
@@ -648,7 +650,7 @@ function abrirModalNostr(){
         h("div",{class:"mono corta est-text-11-5px",title:pf.npub||"",texto:pf.npub||"—"}),
         campo("Apelido",apelido),
         h("div",{class:"est-grid est-gap-5px"},[
-          h("span",{class:"muted est-text-11-5px",texto:"Seu cachorro no Chalé 3D"}),
+          h("span",{class:"muted est-text-11-5px",texto:"Seu robô no Chalé 3D"}),
           racaWrap
         ]),
         campo("Relay Nostr",relay),
@@ -672,7 +674,7 @@ function abrirModalNostr(){
             var novaRaca=racaAtual;
             api({tipo:"salvar_perfil_nostr",perfil:Object.assign({},pf,{
               apelido:novoApelido,
-              raca_cachorro:novaRaca,
+              modelo_robo:novaRaca,
               relay_url:novoRelay,
               autenticado:true
             })}).then(function(){
@@ -680,7 +682,7 @@ function abrirModalNostr(){
               relay.value=novoRelay;
               salvo={apelido:novoApelido,relay:novoRelay,raca:novaRaca};
               atualizarSujo();
-              ok.textContent="✓ Perfil Nostr e raça do cachorro salvos!";
+              ok.textContent="✓ Perfil Nostr e modelo de robô salvos!";
               mostrarToast("Perfil atualizado");
             }).catch(falha(box));
           }})
@@ -694,7 +696,7 @@ function abrirModalNostr(){
           var np=npubInput.value.trim();
           if(!validarNpub(np)){box.textContent="Informe um npub válido iniciado com npub1.";return;}
           box.textContent="";
-          api({tipo:"salvar_contato_nostr",contato:{npub:np,apelido:apelidoContato.value.trim(),raca_cachorro:"caramelo",conectado_em:0}})
+          api({tipo:"salvar_contato_nostr",contato:{npub:np,apelido:apelidoContato.value.trim(),modelo_robo:"atlas",conectado_em:0}})
             .then(function(){
               npubInput.value="";apelidoContato.value="";
               atualizarSujo();
@@ -1103,13 +1105,21 @@ function renderFormModelo(a,box){
     atualizarChipsModelo();
   });
 
-  var racaSel=h("select",{},[h("option",{value:"",selected:!a.raca_cachorro,texto:"Automática (conforme o papel)"})].concat(
-    RACAS_CACHORRO.map(function(rc){return h("option",{value:rc.id,selected:a.raca_cachorro===rc.id,texto:rc.nome+" — "+rc.desc});})
+  var modeloRoboAtual=a.modelo_robo||a.raca_cachorro||"";
+  if(modeloRoboAtual)modeloRoboAtual=normalizarModeloRobo(modeloRoboAtual);
+  var racaSel=h("select",{},[h("option",{value:"",selected:!modeloRoboAtual,texto:"Automático (conforme o papel)"})].concat(
+    MODELOS_ROBO.map(function(rc){return h("option",{value:rc.id,selected:modeloRoboAtual===rc.id,texto:rc.nome+" — "+rc.desc});})
   ));
+  var campoRobo=campo("Modelo de robô no Chalé 3D (Chats)",racaSel);
+  function atualizarVisibilidadeRobo(){
+    campoRobo.hidden=grupoSel.value!=="chat";
+  }
+  grupoSel.addEventListener("change",atualizarVisibilidadeRobo);
+  atualizarVisibilidadeRobo();
 
   return h("form",{class:"est-grid est-gap-11px",onsubmit:function(ev){
     ev.preventDefault();
-    api({tipo:"salvar_agente",agente:{id:a.id,nome:nome.value,modelo:modelo.value,papel:papel.value,funcao:func.sel.value,grupo:grupoSel.value,fornecedor:forn.value,comando:cmd.value,raca_cachorro:racaSel.value}})
+    api({tipo:"salvar_agente",agente:{id:a.id,nome:nome.value,modelo:modelo.value,papel:papel.value,funcao:func.sel.value,grupo:grupoSel.value,fornecedor:forn.value,comando:cmd.value,modelo_robo:grupoSel.value==="chat"?racaSel.value:""}})
       .then(fecharModal).catch(falha(box));
   }},[
     h("div",{},[h("span",{class:"muted",texto:"Atalhos de CLI"}),presets]),
@@ -1119,7 +1129,7 @@ function renderFormModelo(a,box){
     dica,
     func.el,
     campo("Onde este modelo aparece",grupoSel),
-    campo("Raça do cachorro no Chalé 3D (cor natural)",racaSel),
+    campoRobo,
     campo("Especialidade (opcional)",papel),
     campo("Fornecedor (define origem de limites e tokens)",forn),
     campo("Comando da CLI (recebe o prompt via stdin; {modelo} é substituído)",cmd),
@@ -1816,7 +1826,7 @@ function telaChat(existingFs){
           abaChatsFiltro==="compartilhados"
             ?"Compartilhe um chat seu com contatos Nostr (npub) ou conecte-se ao relay para ver chats compartilhados com você."
             :(temChatModels
-              ?"Crie seu primeiro chat pessoal para entrar no Chalé 3D com até 10 agentes cachorrinhos."
+              ?"Crie seu primeiro chat pessoal para entrar no Chalé 3D com até 10 robôs expressivos."
               :"Clique em “Configurar automático (Chat)” para detectar suas CLIs instaladas e preparar o Chalé 3D.")
         ]),
         h("div",{class:"row est-justify-center"},[
@@ -1902,7 +1912,7 @@ function telaChat(existingFs){
   var agCanal=canal==="geral"?null:agente(canal),ppCanal=papelDe(agCanal);
   var msgs=msgsCanal(p);
 
-  // 2. MODO CHALÉ 3D PRIORITÁRIO (Tela cheia total, cachorrinhos, almofadas, fogueira com bancos, Nostr & consenso Q)
+  // 2. MODO CHALÉ 3D PRIORITÁRIO (Tela cheia total, robôs com tela facial, almofadas, fogueira com bancos, Nostr & consenso Q)
   if(vistaChat==="3d"){
     var slot3D=h("div",{class:"slot-3d"});
     var payload3D={
@@ -1917,7 +1927,7 @@ function telaChat(existingFs){
         var a=agente(id),st=statusModeloNoProjeto(p,id),pp=papelDe(a),hib=agenteHibernando(p,a);
         return {
           id:a.id,name:a.nome,funcao:a.funcao||"",fornecedor:a.fornecedor||"",modelo:a.modelo||"",
-          raca_cachorro:a.raca_cachorro||"",
+          modelo_robo:a.modelo_robo||a.raca_cachorro||"",
           roleLabel:pp?nomeCurto(pp):"Chat",providerLabel:rotuloFornecedor(a.fornecedor),
           busy:st.ocupado,ausente:Boolean(st.ausente),hibernando:hib,statusText:hib?"Hibernando (zzz)":st.texto
         };
@@ -1945,9 +1955,9 @@ function telaChat(existingFs){
       onManageChat:function(){
         abrirModalChat(p);
       },
-      onChangeBreed:function(novaRaca){
+      onChangeBreed:function(novoModelo){
         var pf=perfilNostr();
-        api({tipo:"salvar_perfil_nostr",perfil:Object.assign({},pf,{raca_cachorro:novaRaca,autenticado:true})}).catch(function(){});
+        api({tipo:"salvar_perfil_nostr",perfil:Object.assign({},pf,{modelo_robo:novoModelo,autenticado:true})}).catch(function(){});
       },
       onReconnectSigner:function(){reconectarAssinador();},
       onPresenceChange:function(npubs){
@@ -3009,7 +3019,7 @@ function criarOuObterViewTerminal(sessao){
       cursorBlink:true,
       fontSize:TERMS.fontSize,
       fontFamily:'"Management Mono", ui-monospace, "Cascadia Code", "JetBrains Mono", monospace',
-      scrollback:5000,
+      scrollback:1500,
       allowProposedApi:true,
       theme:{
         background:"#07090f",
@@ -3390,7 +3400,7 @@ function linhaChat(m,p,box){
 }
 
 function telaProjeto(){
-  limpar3D(); // Projetos operam exclusivamente em 2D (sem 3D)
+  limpar3D();
   var p=E.projetos.find(function(x){return x.id===PROJ;});
   if(!p){
     raiz.append(h("div",{class:"card"},[h("h1",{texto:"Projeto não encontrado"}),h("p",{class:"muted",texto:"Volte para a lista de projetos."}),h("a",{class:"primary-button",href:"projetos",texto:"← Projetos"})]));
@@ -3427,7 +3437,7 @@ function telaProjeto(){
     }).catch(falha(box));
   }
 
-  // Top bar (2D limpo — sem abas 3D!)
+  // Top bar do projeto
   raiz.append(
     h("div",{class:"proj-top"},[
       h("button",{type:"button",class:"secondary-button",texto:"← Projetos",onclick:function(){irPara("projetos");}}),

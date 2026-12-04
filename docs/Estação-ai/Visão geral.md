@@ -19,7 +19,7 @@ flowchart LR
 ## Telas
 | Tela | Endereço | Nota |
 |---|---|---|
-| Chats e Chalé 3D | `/web/chat` | salas pessoais e compartilhadas (Nostr), debates, personagens caninos e Chalé 3D |
+| Chats e Chalé 3D | `/web/chat` | salas pessoais e compartilhadas (Nostr), debates, robôs com tela de reações e Chalé 3D |
 | Projetos | `/web/projetos` | [[Projetos e tarefas]] |
 | Projeto expandido | `/web/projetos/<id>` | Pensador como orquestrador, painel lateral TAREFAS, multi-terminal integrado e memória |
 | Modelos de IA | `/web/modelos` | papéis pré-definidos (abas Chat e Projetos) e [[Agentes]] |

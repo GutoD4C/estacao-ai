@@ -29,7 +29,7 @@ const TEMPO_TERMINAL: Duration = Duration::from_secs(5 * 60);
 /// Limite de terminais PTY ativos simultaneamente na instância.
 const MAX_TERMINAIS: usize = 16;
 /// Histórico bruto retido por sessão para restauração imediata de abas.
-const MAX_SCROLLBACK_BYTES: usize = 256 * 1024;
+const MAX_SCROLLBACK_BYTES: usize = 128 * 1024;
 
 #[derive(Clone, Debug)]
 enum EventoTerminal {
@@ -174,10 +174,14 @@ impl GerenciadorTerminais {
         comando_inicial: Option<String>,
     ) -> Result<InfoTerminal, String> {
         {
-            let map = self
+            let mut map = self
                 .sessoes
                 .lock()
                 .map_err(|_| "Erro ao acessar terminais.".to_owned())?;
+            if map.len() >= MAX_TERMINAIS {
+                // Libera automaticamente sessões já encerradas antes de recusar um novo terminal.
+                map.retain(|_, s| s.vivo.load(Ordering::Relaxed));
+            }
             if map.len() >= MAX_TERMINAIS {
                 return Err(format!(
                     "Limite de {MAX_TERMINAIS} terminais simultâneos atingido. Feche algum terminal antes de abrir outro."
@@ -238,7 +242,7 @@ impl GerenciadorTerminais {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("Terminal {n}"));
 
-        let (tx, _) = broadcast::channel(512);
+        let (tx, _) = broadcast::channel(128);
         let sessao = Arc::new(SessaoTerminal {
             id: id.clone(),
             nome: Mutex::new(nome_final),
@@ -347,6 +351,9 @@ fn spawn_leitor_pty(sessao: Arc<SessaoTerminal>, mut reader: Box<dyn Read + Send
                             if sb.len() > MAX_SCROLLBACK_BYTES {
                                 let excess = sb.len() - MAX_SCROLLBACK_BYTES;
                                 sb.drain(..excess);
+                                if sb.capacity() > MAX_SCROLLBACK_BYTES * 2 {
+                                    sb.shrink_to(MAX_SCROLLBACK_BYTES);
+                                }
                             }
                         }
                         let _ = sessao.tx.send(EventoTerminal::Saida(chunk));

@@ -1,55 +1,411 @@
-// Modelos 3D estilizados de Cachorros (10 raças com cores naturais originais!)
-// Aparência de cachorro, comportamento/pensamento humano + xícara de café na pata + estado dormindo (zzz).
+// Modelos 3D estilizados de Robôs (10 modelos distintos com tela facial interativa de reações!)
+// Cada robô possui visor LED no rosto que exibe expressões dinâmicas: feliz, raiva, pensando, surpreso, triste, curioso, café, dormindo e falando.
 
-const BREED_ORDER = [
-  "caramelo", "salsicha", "bulldog", "shiitsu", "poodle",
-  "husky", "golden", "dalmata", "corgi", "shiba"
+const ROBOT_ORDER = [
+  "atlas", "volt", "nova", "rex", "luna",
+  "cypher", "solaris", "echo", "brio", "zen"
 ];
 
-const NATURAL_BREED_COLORS = {
-  caramelo: { coat: "#c9833b", accent: "#f0d3a8", ear: "#9b5e24", nose: "#1f1814", collar: "#dc2626", iris: "#5c3b28" },
-  salsicha: { coat: "#6e3d24", accent: "#b87a4b", ear: "#4a2715", nose: "#181210", collar: "#16a34a", iris: "#4b2e1e" },
-  bulldog:  { coat: "#ba916e", accent: "#f2e5d5", ear: "#7d5b42", nose: "#1b1614", collar: "#2563eb", iris: "#563b2a" },
-  shiitsu:  { coat: "#d9cdb9", accent: "#f7f3eb", ear: "#7d6450", nose: "#1d1816", collar: "#e11d48", iris: "#4f3628" },
-  poodle:   { coat: "#ece6dc", accent: "#ffffff", ear: "#d7cec0", nose: "#1e1a18", collar: "#0d9488", iris: "#503728" },
-  husky:    { coat: "#6d7885", accent: "#f5f7fa", ear: "#3f4752", nose: "#18181b", collar: "#0284c7", iris: "#38bdf8" },
-  golden:   { coat: "#d9a24c", accent: "#f5dfb5", ear: "#b57c2d", nose: "#211915", collar: "#15803d", iris: "#633f24" },
-  dalmata:  { coat: "#f4f4f5", accent: "#ffffff", ear: "#1c1c21", nose: "#18181b", collar: "#dc2626", iris: "#5b412e" },
-  corgi:    { coat: "#d47f39", accent: "#faf6f0", ear: "#a3571e", nose: "#1b1613", collar: "#7c3aed", iris: "#5a3a26" },
-  shiba:    { coat: "#c96a2b", accent: "#f7ead6", ear: "#934416", nose: "#1a1512", collar: "#b91c1c", iris: "#4c2f1d" }
+const LEGACY_BREED_TO_ROBOT = {
+  caramelo: "atlas",
+  salsicha: "brio",
+  bulldog: "rex",
+  shiitsu: "zen",
+  poodle: "luna",
+  husky: "echo",
+  golden: "solaris",
+  dalmata: "nova",
+  corgi: "volt",
+  shiba: "cypher"
 };
 
-function mixHex(T, hexA, hexB, ratio) {
-  var a = new T.Color(hexA);
-  var b = new T.Color(hexB);
-  return "#" + a.lerp(b, ratio).getHexString();
+const ROBOT_STYLES = {
+  atlas:   { body: "#d6dde6", trim: "#38bdf8", joint: "#334155", visor: "#0b1320", led: "#38bdf8", antenna: "single",  headShape: "rounded" },
+  volt:    { body: "#facc15", trim: "#1e293b", joint: "#3f3f46", visor: "#111318", led: "#fde047", antenna: "twin",    headShape: "boxy"    },
+  nova:    { body: "#f1f5f9", trim: "#8b5cf6", joint: "#3b3654", visor: "#120d24", led: "#a78bfa", antenna: "halo",    headShape: "sleek"   },
+  rex:     { body: "#dc2626", trim: "#1f2937", joint: "#27272a", visor: "#180b0e", led: "#f87171", antenna: "horns",   headShape: "heavy"   },
+  luna:    { body: "#fbcfe8", trim: "#ec4899", joint: "#4a3545", visor: "#190e18", led: "#f472b6", antenna: "ears",    headShape: "rounded" },
+  cypher:  { body: "#1e293b", trim: "#10b981", joint: "#0f172a", visor: "#061512", led: "#34d399", antenna: "radar",   headShape: "boxy"    },
+  solaris: { body: "#f5c563", trim: "#b45309", joint: "#453322", visor: "#1a1207", led: "#fbbf24", antenna: "crown",   headShape: "rounded" },
+  echo:    { body: "#cbd5e1", trim: "#0284c7", joint: "#475569", visor: "#0a1520", led: "#60a5fa", antenna: "twin",    headShape: "retro"   },
+  brio:    { body: "#fb923c", trim: "#334155", joint: "#3f3f46", visor: "#19110a", led: "#fdba74", antenna: "single",  headShape: "compact" },
+  zen:     { body: "#99f6e4", trim: "#0f766e", joint: "#334e4d", visor: "#071817", led: "#2dd4bf", antenna: "fin",     headShape: "dome"    }
+};
+
+export const REACOES_ROBO = [
+  { id: "neutro",   nome: "Neutro",   icone: "🙂" },
+  { id: "feliz",    nome: "Feliz",    icone: "😄" },
+  { id: "raiva",    nome: "Raiva",    icone: "😠" },
+  { id: "surpreso", nome: "Surpreso", icone: "😮" },
+  { id: "pensando", nome: "Pensando", icone: "🤔" },
+  { id: "curioso",  nome: "Curioso",  icone: "🧐" },
+  { id: "triste",   nome: "Triste",   icone: "😢" }
+];
+
+export function normalizarModeloRobo(id) {
+  var key = String(id || "").trim().toLowerCase();
+  if (ROBOT_ORDER.indexOf(key) >= 0) return key;
+  if (LEGACY_BREED_TO_ROBOT[key]) return LEGACY_BREED_TO_ROBOT[key];
+  return "atlas";
+}
+
+export function detectarEmocaoTexto(texto, funcao) {
+  var t = String(texto || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!t.trim()) return "neutro";
+
+  var angryRe = /\b(discordo|errado|erro critico|absurdo|raiva|inaceitavel|pessimo|horrivel|jamais|falha grave|perigo|bloqueado|risco alto|contra|recuso|proibido|impossivel)\b|😠|😡|🤬|!!+/i;
+  var happyRe = /\b(otimo|excelente|perfeito|parabens|concordo|sensacional|incrivel|feliz|alegre|sucesso|aprovado|adorei|maravilha|brilhante|legal|resolvido|concluido|haha|rsrs)\b|😄|😊|🎉|❤️|✨/i;
+  var surpriseRe = /\b(uau|nossa|caramba|inesperado|surpresa|espantoso|chocante|serio\?|como assim)\b|\?!|!\?|😮|🤯|😲/i;
+  var sadRe = /\b(infelizmente|pena|triste|desculpe|lamentavel|sinto muito|fracasso|perdemos|dificil|cansado)\b|😢|😞|😔/i;
+  var curiousRe = /\b(sera|por que|duvida|hipotese|talvez|investigar|analisar|questiono|pergunta|curioso)\b|\?/i;
+
+  if (angryRe.test(t)) return "raiva";
+  if (surpriseRe.test(t)) return "surpreso";
+  if (sadRe.test(t)) return "triste";
+  if (happyRe.test(t)) return "feliz";
+  if (curiousRe.test(t)) return "curioso";
+
+  var fn = String(funcao || "").toLowerCase();
+  if (fn === "otimista" || fn === "contador_historias") return "feliz";
+  if (fn === "cetico" || fn === "advogado_diabo") return "curioso";
+  return "neutro";
+}
+
+function createFaceScreenController(T, defaultLedColor, visorBg) {
+  var cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 160;
+  var ctx = cv.getContext("2d");
+  var tex = new T.CanvasTexture(cv);
+  if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
+
+  var lastKey = "";
+
+  function drawScanlines() {
+    ctx.fillStyle = "rgba(255,255,255,0.035)";
+    for (var y = 0; y < 160; y += 6) {
+      ctx.fillRect(0, y, 256, 2);
+    }
+  }
+
+  function render(expr, opts) {
+    opts = opts || {};
+    var blink = Boolean(opts.blink);
+    var talkLevel = opts.talking ? Math.round((opts.talkLevel || 0) * 4) : 0;
+    var animStep = Math.floor((opts.phase || 0) * 6) % 6;
+    var key = expr + "|" + (blink ? 1 : 0) + "|" + talkLevel + "|" +
+      (expr === "pensando" || expr === "raiva" || expr === "dormindo" || expr === "feliz" ? animStep : 0);
+    if (key === lastKey) return;
+    lastKey = key;
+
+    // Cor do LED conforme a emoção
+    var accent = defaultLedColor || "#38bdf8";
+    var bg = visorBg || "#0b1320";
+    if (expr === "raiva") { accent = "#ff4545"; bg = "#1c080a"; }
+    else if (expr === "feliz") { accent = "#34d399"; bg = "#071a14"; }
+    else if (expr === "pensando") { accent = "#fbbf24"; bg = "#1a1306"; }
+    else if (expr === "surpreso") { accent = "#38bdf8"; bg = "#071624"; }
+    else if (expr === "triste") { accent = "#60a5fa"; bg = "#081224"; }
+    else if (expr === "curioso") { accent = "#c084fc"; bg = "#140b24"; }
+    else if (expr === "cafe") { accent = "#fb923c"; bg = "#1c1007"; }
+    else if (expr === "dormindo") { accent = "#64748b"; bg = "#070b12"; }
+
+    // Fundo da tela
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 160);
+
+    // Brilho suave radial ao centro
+    var grad = ctx.createRadialGradient(128, 76, 12, 128, 76, 126);
+    grad.addColorStop(0, accent + "28");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 160);
+
+    // Borda interna sutil
+    ctx.strokeStyle = accent + "55";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 240, 144);
+
+    ctx.save();
+    ctx.strokeStyle = accent;
+    ctx.fillStyle = accent;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 14;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // ---------------- OLHOS ----------------
+    if (expr === "dormindo") {
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(56, 74); ctx.lineTo(100, 74);
+      ctx.moveTo(156, 74); ctx.lineTo(200, 74);
+      ctx.stroke();
+
+      ctx.shadowBlur = 8;
+      ctx.font = "700 22px monospace";
+      ctx.fillText("Z", 198, 44 - (animStep % 3) * 3);
+      ctx.font = "700 15px monospace";
+      ctx.fillText("z", 218, 30 - (animStep % 3) * 2);
+    } else if (expr === "feliz") {
+      // Olhos em arco ^ ^
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(78, 78, 22, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(178, 78, 22, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+
+      // Bochechas rosadas LED
+      ctx.save();
+      ctx.fillStyle = "#f472b6";
+      ctx.shadowColor = "#f472b6";
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath(); ctx.ellipse(46, 98, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(210, 98, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+
+      // Estrelinhas sutis
+      if (animStep % 2 === 0) {
+        ctx.font = "700 18px sans-serif";
+        ctx.fillText("✦", 24, 40);
+        ctx.fillText("✦", 218, 42);
+      }
+    } else if (expr === "raiva") {
+      // Olhos estreitados + sobrancelhas furiosas inclinadas
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(46, 46); ctx.lineTo(104, 68);
+      ctx.moveTo(210, 46); ctx.lineTo(152, 68);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(78, 78, 18, blink ? 3 : 11, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(178, 78, 18, blink ? 3 : 11, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Símbolo de raiva pulsando no canto
+      var pulse = animStep % 2 === 0 ? 1 : 0.78;
+      ctx.save();
+      ctx.translate(216, 36);
+      ctx.scale(pulse, pulse);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-8, -8); ctx.lineTo(-2, -2); ctx.lineTo(-8, 4);
+      ctx.moveTo(8, -8); ctx.lineTo(2, -2); ctx.lineTo(8, 4);
+      ctx.stroke();
+      ctx.restore();
+    } else if (expr === "surpreso") {
+      // Olhos bem arregalados O O
+      ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(78, 68, 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(178, 68, 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(78, 68, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(178, 68, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.font = "700 24px sans-serif";
+      ctx.fillText("!", 218, 42);
+    } else if (expr === "triste") {
+      // Sobrancelhas caídas e olhos tristes
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(50, 58); ctx.lineTo(96, 46);
+      ctx.moveTo(206, 58); ctx.lineTo(160, 46);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(78, 78, 16, blink ? 3 : 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(178, 78, 16, blink ? 3 : 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Lágrima LED
+      ctx.fillStyle = "#93c5fd";
+      ctx.beginPath();
+      ctx.arc(198, 96, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = accent;
+    } else if (expr === "pensando") {
+      // Olhos olhando para o lado + pontinhos animados
+      var lookX = Math.sin(animStep * 1.05) * 6;
+      ctx.beginPath();
+      ctx.ellipse(78 + lookX, 66, 16, blink ? 3 : 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(178 + lookX, 66, 16, blink ? 3 : 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 3 pontinhos de processamento
+      for (var d = 0; d < 3; d++) {
+        ctx.globalAlpha = ((animStep + d) % 3 === 0) ? 1 : 0.3;
+        ctx.beginPath();
+        ctx.arc(104 + d * 24, 118, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (expr === "curioso") {
+      // Uma sobrancelha levantada + ?
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(56, 48); ctx.lineTo(100, 48);
+      ctx.moveTo(156, 46); ctx.quadraticCurveTo(178, 32, 200, 46);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(78, 74, 15, blink ? 3 : 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(178, 72, 18, blink ? 3 : 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = "700 24px monospace";
+      ctx.fillText("?", 216, 44);
+    } else if (expr === "cafe") {
+      // Olhos relaxados ◡ ◡
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(78, 70, 18, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(178, 70, 18, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+    } else {
+      // Neutro amigável com piscar natural
+      if (blink) {
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(58, 72); ctx.lineTo(98, 72);
+        ctx.moveTo(158, 72); ctx.lineTo(198, 72);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(58, 52, 40, 38, 14);
+          ctx.roundRect(158, 52, 40, 38, 14);
+        } else {
+          ctx.rect(58, 52, 40, 38);
+          ctx.rect(158, 52, 40, 38);
+        }
+        ctx.fill();
+        // Brilhinho nos olhos
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath(); ctx.arc(86, 62, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(186, 62, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = accent;
+      }
+    }
+
+    // ---------------- BOCA / EQUALIZADOR DE FALA ----------------
+    if (expr !== "pensando" && expr !== "dormindo") {
+      if (talkLevel > 0) {
+        // Barras animadas de voz sincronizadas com a fala
+        var barW = 10, gap = 6, count = 5;
+        var totalW = count * barW + (count - 1) * gap;
+        var startX = 128 - totalW / 2;
+        for (var bi = 0; bi < count; bi++) {
+          var wave = Math.abs(Math.sin(talkLevel * 1.4 + bi * 1.15));
+          var bh = 8 + wave * (14 + talkLevel * 3.5);
+          ctx.fillRect(startX + bi * (barW + gap), 118 - bh / 2, barW, bh);
+        }
+      } else if (expr === "feliz") {
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(128, 102, 26, Math.PI * 0.14, Math.PI * 0.86);
+        ctx.stroke();
+      } else if (expr === "raiva") {
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(96, 124);
+        ctx.lineTo(112, 112);
+        ctx.lineTo(128, 122);
+        ctx.lineTo(144, 112);
+        ctx.lineTo(160, 124);
+        ctx.stroke();
+      } else if (expr === "surpreso") {
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.ellipse(128, 120, 13, 16, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (expr === "triste") {
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(128, 136, 20, Math.PI * 1.18, Math.PI * 1.82);
+        ctx.stroke();
+      } else if (expr === "curioso") {
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(108, 120);
+        ctx.quadraticCurveTo(128, 114, 148, 122);
+        ctx.stroke();
+      } else {
+        // Sorriso gentil (neutro / café)
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(128, 108, 18, Math.PI * 0.18, Math.PI * 0.82);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    drawScanlines();
+    tex.needsUpdate = true;
+  }
+
+  render("neutro", { blink: false, talking: false, phase: 0 });
+  return { texture: tex, render: render };
+}
+
+export function disposeObject3D(root) {
+  if (!root || !root.traverse) return;
+  var mats = new Set();
+  var texs = new Set();
+  var geos = new Set();
+  root.traverse(function (obj) {
+    if (obj.geometry && typeof obj.geometry.dispose === "function") {
+      geos.add(obj.geometry);
+    }
+    if (obj.material) {
+      var list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      list.forEach(function (m) {
+        if (!m) return;
+        mats.add(m);
+        ["map", "emissiveMap", "bumpMap", "roughnessMap", "normalMap", "alphaMap"].forEach(function (k) {
+          if (m[k] && typeof m[k].dispose === "function") texs.add(m[k]);
+        });
+      });
+    }
+  });
+  texs.forEach(function (t) { try { t.dispose(); } catch (_) {} });
+  mats.forEach(function (m) { try { m.dispose(); } catch (_) {} });
+  geos.forEach(function (g) { try { g.dispose(); } catch (_) {} });
 }
 
 export function criarAvatares(T, cena, labelsEl, el) {
-  var { scene, mat, glow } = cena;
+  var { scene, mat } = cena;
 
   function escolherChassi(spec, usados) {
-    if (spec && spec.raca_cachorro && BREED_ORDER.indexOf(spec.raca_cachorro) >= 0) {
-      return spec.raca_cachorro;
+    var explicit = spec && (spec.modelo_robo || spec.raca_cachorro);
+    if (explicit) {
+      return normalizarModeloRobo(explicit);
     }
     var fn = String((spec && spec.funcao) || "").toLowerCase();
     var pref = "";
-    if (fn === "mediador" || fn === "pensador") pref = "golden";
-    else if (fn === "filosofo" || fn === "documentador") pref = "shiitsu";
-    else if (fn === "cetico" || fn === "qa_seguranca") pref = "bulldog";
-    else if (fn === "otimista" || fn === "testador") pref = "corgi";
-    else if (fn === "pessoa" || fn === "desenvolvedor") pref = "caramelo";
-    else if (fn === "estrategista" || fn === "arquiteto") pref = "husky";
-    else if (fn === "criativo" || fn === "designer_ui") pref = "dalmata";
-    else if (fn === "pragmatico" || fn === "devops") pref = "salsicha";
-    else if (fn === "analitico" || fn === "analista_dados") pref = "shiba";
-    else if (fn === "empatico" || fn === "produto") pref = "poodle";
-    else if (fn === "advogado_diabo" || fn === "revisor_codigo") pref = "husky";
-    else if (fn === "contador_historias") pref = "golden";
+    if (fn === "mediador" || fn === "pensador") pref = "solaris";
+    else if (fn === "filosofo" || fn === "documentador") pref = "zen";
+    else if (fn === "cetico" || fn === "qa_seguranca") pref = "rex";
+    else if (fn === "otimista" || fn === "testador") pref = "volt";
+    else if (fn === "pessoa" || fn === "desenvolvedor") pref = "atlas";
+    else if (fn === "estrategista" || fn === "arquiteto") pref = "echo";
+    else if (fn === "criativo" || fn === "designer_ui") pref = "nova";
+    else if (fn === "pragmatico" || fn === "devops") pref = "brio";
+    else if (fn === "analitico" || fn === "analista_dados") pref = "cypher";
+    else if (fn === "empatico" || fn === "produto") pref = "luna";
+    else if (fn === "advogado_diabo" || fn === "revisor_codigo") pref = "rex";
+    else if (fn === "contador_historias") pref = "solaris";
+
     if (!pref || (usados && (usados[pref] || 0) > 0)) {
-      // Distribui entre as 10 raças sem repetir desnecessariamente
-      var best = pref || BREED_ORDER[0], bestC = (pref && usados) ? (usados[pref] || 0) : Infinity;
-      BREED_ORDER.forEach(function (b) {
+      var best = pref || ROBOT_ORDER[0], bestC = (pref && usados) ? (usados[pref] || 0) : Infinity;
+      ROBOT_ORDER.forEach(function (b) {
         var c = (usados && usados[b]) || 0;
         if (c < bestC) { bestC = c; best = b; }
       });
@@ -59,548 +415,292 @@ export function criarAvatares(T, cena, labelsEl, el) {
     return pref;
   }
 
-  function buildDogRig(opts) {
-    var breed = BREED_ORDER.indexOf(opts.breed) >= 0 ? opts.breed : "caramelo";
-    var nat = NATURAL_BREED_COLORS[breed] || NATURAL_BREED_COLORS.caramelo;
+  function buildRobotRig(opts) {
+    var modelId = normalizarModeloRobo(opts.breed || opts.modelId);
+    var st = ROBOT_STYLES[modelId] || ROBOT_STYLES.atlas;
 
-    // Todos os cachorros mantêm sua cor base natural original da raça (sem tingimento artificial de IA)
-    var coatColor = nat.coat;
-    var accentColor = nat.accent;
-    var earColor = nat.ear;
-    var collarColor = nat.collar;
-
-    var coatMat = new T.MeshStandardMaterial({ color: coatColor, roughness: breed === "poodle" || breed === "shiitsu" || breed === "golden" ? 0.9 : 0.78 });
-    var accentMat = new T.MeshStandardMaterial({ color: accentColor, roughness: 0.86 });
-    var earMat = new T.MeshStandardMaterial({ color: earColor, roughness: 0.82 });
-    var noseMat = new T.MeshStandardMaterial({ color: nat.nose, roughness: 0.22, metalness: 0.12 });
-    var collarMat = new T.MeshStandardMaterial({ color: collarColor, roughness: 0.48 });
-    var tagMat = new T.MeshStandardMaterial({ color: "#f5c542", metalness: 0.75, roughness: 0.25 });
-    var eyeWhiteMat = new T.MeshStandardMaterial({ color: "#fafaf9", roughness: 0.22 });
-    var pupilMat = new T.MeshStandardMaterial({ color: "#111114", roughness: 0.12 });
-    var mouthMat = new T.MeshStandardMaterial({ color: "#7f1d1d", roughness: 0.55 });
-    var tongueMat = new T.MeshStandardMaterial({ color: "#f472b6", roughness: 0.55 });
-    var spotMat = new T.MeshStandardMaterial({ color: "#18181c", roughness: 0.85 });
-
-    var irisMat = new T.MeshStandardMaterial({ color: nat.iris || "#684332", roughness: 0.3 });
-    var earLiningMat = new T.MeshStandardMaterial({ color: mixHex(T, earColor, "#c28579", 0.55), roughness: 0.88 });
-    var softSphere = new T.SphereGeometry(1, 16, 12);
-
-    function roundedPart(material, x, y, z, width, height, depth) {
-      var mesh = new T.Mesh(softSphere, material);
-      mesh.position.set(x, y, z);
-      mesh.scale.set(width, height, depth);
-      mesh.castShadow = true;
-      return mesh;
-    }
-
-    var markingMat = new T.MeshStandardMaterial({
-      color: mixHex(T, coatColor, breed === "salsicha" || breed === "bulldog" || breed === "husky" ? earColor : accentColor, 0.65),
-      roughness: 0.9
+    var bodyMat = new T.MeshStandardMaterial({ color: st.body, roughness: 0.34, metalness: 0.42 });
+    var trimMat = new T.MeshStandardMaterial({ color: st.trim, roughness: 0.38, metalness: 0.5 });
+    var jointMat = new T.MeshStandardMaterial({ color: st.joint, roughness: 0.55, metalness: 0.62 });
+    var bezelMat = new T.MeshStandardMaterial({ color: "#111827", roughness: 0.25, metalness: 0.65 });
+    var ledMat = new T.MeshStandardMaterial({
+      color: st.led,
+      emissive: st.led,
+      emissiveIntensity: 1.05,
+      roughness: 0.2
     });
-    var padMat = new T.MeshStandardMaterial({ color: "#65463d", roughness: 0.96 });
 
-    // Dimensões anatômicas específicas por raça (todos com partes firmemente encaixadas — zero cabelo/orelha flutuando!)
     var dims = {
-      caramelo: { legLen: 0.38, torsoW: 0.38, torsoH: 0.48, torsoD: 0.32, headR: 0.23, snoutL: 0.19, snoutW: 0.14, yOff: 0.0 },
-      salsicha: { legLen: 0.24, torsoW: 0.34, torsoH: 0.56, torsoD: 0.36, headR: 0.21, snoutL: 0.24, snoutW: 0.12, yOff: -0.06 },
-      bulldog:  { legLen: 0.31, torsoW: 0.48, torsoH: 0.44, torsoD: 0.38, headR: 0.25, snoutL: 0.12, snoutW: 0.21, yOff: -0.03 },
-      shiitsu:  { legLen: 0.29, torsoW: 0.39, torsoH: 0.42, torsoD: 0.34, headR: 0.23, snoutL: 0.10, snoutW: 0.14, yOff: -0.04 },
-      poodle:   { legLen: 0.42, torsoW: 0.34, torsoH: 0.48, torsoD: 0.29, headR: 0.21, snoutL: 0.17, snoutW: 0.12, yOff: 0.03 },
-      husky:    { legLen: 0.44, torsoW: 0.41, torsoH: 0.52, torsoD: 0.34, headR: 0.235, snoutL: 0.21, snoutW: 0.135, yOff: 0.04 },
-      golden:   { legLen: 0.42, torsoW: 0.43, torsoH: 0.50, torsoD: 0.35, headR: 0.24, snoutL: 0.20, snoutW: 0.145, yOff: 0.03 },
-      dalmata:  { legLen: 0.45, torsoW: 0.36, torsoH: 0.51, torsoD: 0.31, headR: 0.22, snoutL: 0.20, snoutW: 0.13, yOff: 0.04 },
-      corgi:    { legLen: 0.23, torsoW: 0.41, torsoH: 0.49, torsoD: 0.36, headR: 0.225, snoutL: 0.17, snoutW: 0.13, yOff: -0.07 },
-      shiba:    { legLen: 0.36, torsoW: 0.37, torsoH: 0.46, torsoD: 0.31, headR: 0.23, snoutL: 0.16, snoutW: 0.13, yOff: -0.01 }
-    }[breed];
+      atlas:   { legLen: 0.42, torsoW: 0.44, torsoH: 0.50, torsoD: 0.32, headW: 0.48, headH: 0.34, headD: 0.34 },
+      volt:    { legLen: 0.38, torsoW: 0.42, torsoH: 0.46, torsoD: 0.30, headW: 0.50, headH: 0.34, headD: 0.32 },
+      nova:    { legLen: 0.46, torsoW: 0.38, torsoH: 0.50, torsoD: 0.28, headW: 0.46, headH: 0.33, headD: 0.34 },
+      rex:     { legLen: 0.40, torsoW: 0.52, torsoH: 0.52, torsoD: 0.36, headW: 0.50, headH: 0.35, headD: 0.36 },
+      luna:    { legLen: 0.40, torsoW: 0.40, torsoH: 0.46, torsoD: 0.32, headW: 0.48, headH: 0.36, headD: 0.36 },
+      cypher:  { legLen: 0.44, torsoW: 0.44, torsoH: 0.50, torsoD: 0.32, headW: 0.48, headH: 0.33, headD: 0.33 },
+      solaris: { legLen: 0.44, torsoW: 0.46, torsoH: 0.52, torsoD: 0.34, headW: 0.49, headH: 0.35, headD: 0.35 },
+      echo:    { legLen: 0.42, torsoW: 0.43, torsoH: 0.49, torsoD: 0.32, headW: 0.52, headH: 0.38, headD: 0.34 },
+      brio:    { legLen: 0.34, torsoW: 0.44, torsoH: 0.42, torsoD: 0.34, headW: 0.46, headH: 0.34, headD: 0.34 },
+      zen:     { legLen: 0.40, torsoW: 0.42, torsoH: 0.48, torsoD: 0.32, headW: 0.46, headH: 0.36, headD: 0.36 }
+    }[modelId];
 
     var rootGroup = new T.Group();
     var bodyGroup = new T.Group();
     rootGroup.add(bodyGroup);
 
     var hipY = dims.legLen + 0.18;
-    var torsoY = hipY + dims.torsoH * 0.52;
-    var shoulderY = hipY + dims.torsoH - 0.06;
+    var torsoY = hipY + dims.torsoH * 0.54;
+    var shoulderY = hipY + dims.torsoH - 0.05;
     var neckY = hipY + dims.torsoH + 0.06;
-    var headY = neckY + dims.headR * 0.85;
+    var headY = neckY + dims.headH * 0.56;
 
-    // 1. PATAS TRASEIRAS / PERNAS ARTICULADAS (sentam confortavelmente sobre almofadas e bancos!)
+    // 1. PERNAS ARTICULADAS METÁLICAS
     var legs = [], knees = [];
-    var legSpread = dims.torsoW * 0.32;
+    var legSpread = dims.torsoW * 0.30;
     [-legSpread, legSpread].forEach(function (dx) {
       var hip = new T.Group();
-      hip.position.set(dx, hipY, 0.02);
+      hip.position.set(dx, hipY, 0);
       bodyGroup.add(hip);
 
-      var upperH = dims.legLen * 0.54;
-      var thigh = roundedPart(coatMat, 0, -upperH * 0.42, 0, 0.091, upperH * 0.76, 0.088);
+      var hipJoint = new T.Mesh(new T.SphereGeometry(0.068, 12, 10), jointMat);
+      hip.add(hipJoint);
+
+      var upperH = dims.legLen * 0.52;
+      var thigh = new T.Mesh(new T.CylinderGeometry(0.068, 0.06, upperH, 12), bodyMat);
+      thigh.position.y = -upperH * 0.5;
+      thigh.castShadow = true;
       hip.add(thigh);
 
       var knee = new T.Group();
       knee.position.set(0, -upperH, 0);
       hip.add(knee);
 
+      var kneeJoint = new T.Mesh(new T.SphereGeometry(0.058, 10, 10), trimMat);
+      knee.add(kneeJoint);
+
       var lowerH = dims.legLen * 0.48;
-      var shin = roundedPart(coatMat, 0, -lowerH * 0.48, 0, 0.069, lowerH * 0.78, 0.066);
+      var shin = new T.Mesh(new T.CylinderGeometry(0.058, 0.068, lowerH, 12), bodyMat);
+      shin.position.y = -lowerH * 0.5;
+      shin.castShadow = true;
       knee.add(shin);
 
-      if (breed === "poodle") {
-        var cuff = new T.Mesh(new T.SphereGeometry(0.088, 12, 10), accentMat);
-        cuff.position.y = -lowerH * 0.65;
-        knee.add(cuff);
-      }
+      var foot = new T.Mesh(new T.BoxGeometry(0.145, 0.075, 0.21), jointMat);
+      foot.position.set(0, -lowerH - 0.02, 0.035);
+      foot.castShadow = true;
+      knee.add(foot);
 
-      // Patinha arredondada com dedinhos
-      var paw = new T.Mesh(new T.SphereGeometry(0.078, 12, 10), accentMat);
-      paw.scale.set(1.0, 0.62, 1.38);
-      paw.position.set(0, -lowerH - 0.02, 0.055);
-      paw.castShadow = true;
-      knee.add(paw);
-      [-0.034, 0, 0.034].forEach(function (toe) {
-        knee.add(roundedPart(accentMat, toe, -lowerH - 0.033, 0.132, 0.025, 0.026, 0.037));
-      });
+      var footTrim = new T.Mesh(new T.BoxGeometry(0.15, 0.022, 0.06), trimMat);
+      footTrim.position.set(0, -lowerH - 0.01, 0.115);
+      knee.add(footTrim);
 
       legs.push(hip);
       knees.push(knee);
     });
 
-    // 2. CORPO / TORSO + BARRIGA + COLEIRA COM MEDALHA
-    var torso = new T.Mesh(new T.SphereGeometry(0.5, 18, 14), coatMat);
-    torso.scale.set(dims.torsoW, dims.torsoH * 0.96, dims.torsoD);
+    // 2. CORPO / CHASSI + NÚCLEO DE ENERGIA NO PEITO
+    var pelvis = new T.Mesh(new T.BoxGeometry(dims.torsoW * 0.84, 0.13, dims.torsoD * 0.84), jointMat);
+    pelvis.position.set(0, hipY + 0.04, 0);
+    pelvis.castShadow = true;
+    bodyGroup.add(pelvis);
+
+    var torso = new T.Mesh(new T.BoxGeometry(dims.torsoW, dims.torsoH, dims.torsoD), bodyMat);
     torso.position.set(0, torsoY, 0);
     torso.castShadow = true;
     torso.receiveShadow = true;
     bodyGroup.add(torso);
-    bodyGroup.add(roundedPart(coatMat, 0, neckY - 0.03, 0.025,
-      dims.torsoW * 0.39, 0.19, dims.torsoD * 0.43));
 
-    // Extensão traseira charmosa para o Salsicha e o Corgi (corpinho compridinho!)
-    if (breed === "salsicha" || breed === "corgi") {
-      var backLong = new T.Mesh(new T.SphereGeometry(0.22, 14, 12), coatMat);
-      backLong.scale.set(breed === "corgi" ? 1.04 : 0.95, 0.88, breed === "corgi" ? 1.32 : 1.45);
-      backLong.position.set(0, hipY + 0.14, -0.17);
-      backLong.castShadow = true;
-      bodyGroup.add(backLong);
-    }
+    // Painel peitoral + LED indicador de energia/estado
+    var chestPlate = new T.Mesh(new T.BoxGeometry(dims.torsoW * 0.72, dims.torsoH * 0.54, 0.04), bezelMat);
+    chestPlate.position.set(0, torsoY + 0.03, dims.torsoD * 0.5 + 0.008);
+    bodyGroup.add(chestPlate);
 
-    // Manchas pretas clássicas no torso do Dálmata
-    if (breed === "dalmata") {
-      [
-        [0.14, torsoY + 0.08, 0.11, 0.048],
-        [-0.15, torsoY - 0.04, 0.09, 0.042],
-        [0.08, torsoY - 0.11, -0.13, 0.046],
-        [-0.12, torsoY + 0.12, -0.11, 0.044],
-        [0.16, torsoY - 0.07, -0.02, 0.036],
-        [-0.04, torsoY + 0.03, -0.15, 0.038]
-      ].forEach(function (sp) {
-        bodyGroup.add(roundedPart(spotMat, sp[0], sp[1], sp[2], sp[3], sp[3] * 0.9, sp[3] * 0.72));
-      });
-    }
+    var chestCore = new T.Mesh(new T.CylinderGeometry(0.062, 0.062, 0.025, 16), ledMat);
+    chestCore.rotation.x = Math.PI / 2;
+    chestCore.position.set(0, torsoY + 0.04, dims.torsoD * 0.5 + 0.025);
+    bodyGroup.add(chestCore);
 
-    // Gola peluda extra para Husky e Golden
-    if (breed === "husky" || breed === "golden") {
-      bodyGroup.add(roundedPart(accentMat, 0, shoulderY + 0.04, dims.torsoD * 0.28,
-        dims.torsoW * 0.48, 0.15, dims.torsoD * 0.34));
-    }
+    // Mochila de bateria traseira
+    var backpack = new T.Mesh(new T.BoxGeometry(dims.torsoW * 0.64, dims.torsoH * 0.62, 0.11), trimMat);
+    backpack.position.set(0, torsoY + 0.02, -dims.torsoD * 0.5 - 0.055);
+    backpack.castShadow = true;
+    bodyGroup.add(backpack);
 
-    // Mancha clara no peito / barriga
-    var belly = new T.Mesh(new T.SphereGeometry(0.42, 14, 12), accentMat);
-    belly.scale.set(dims.torsoW * 0.68, dims.torsoH * 0.72, dims.torsoD * 0.52);
-    belly.position.set(0, torsoY - 0.02, dims.torsoD * 0.34);
-    bodyGroup.add(belly);
+    // Pescoço mecânico
+    var neck = new T.Mesh(new T.CylinderGeometry(0.075, 0.09, 0.12, 12), jointMat);
+    neck.position.set(0, neckY, 0);
+    bodyGroup.add(neck);
 
-    // Coleira estilosa + medalhinha dourada (e gravatinha no Mediador/Pensador)
-    var collar = new T.Mesh(new T.TorusGeometry(dims.torsoW * 0.44, 0.036, 10, 22), collarMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, neckY - 0.04, 0.02);
-    bodyGroup.add(collar);
-
-    var tag = new T.Mesh(new T.CylinderGeometry(0.046, 0.046, 0.018, 14), tagMat);
-    tag.rotation.x = Math.PI / 2;
-    tag.position.set(0, neckY - 0.08, dims.torsoD * 0.44 + 0.04);
-    bodyGroup.add(tag);
-
-    if (opts.funcao === "mediador" || opts.funcao === "pensador") {
-      var bowMat = mat("#dc2626", 0, 0.6);
-      var bL = new T.Mesh(new T.ConeGeometry(0.055, 0.09, 6), bowMat);
-      bL.rotation.z = -Math.PI / 2; bL.position.set(-0.045, neckY - 0.03, dims.torsoD * 0.46 + 0.03);
-      var bR = new T.Mesh(new T.ConeGeometry(0.055, 0.09, 6), bowMat);
-      bR.rotation.z = Math.PI / 2; bR.position.set(0.045, neckY - 0.03, dims.torsoD * 0.46 + 0.03);
-      bodyGroup.add(bL, bR);
-    }
-
-    // 3. RABO ARTICULADO (abana quando fala/anda e descansa quando dorme!)
-    var tailPivot = new T.Group();
-    tailPivot.position.set(0, hipY + 0.08, -(breed === "salsicha" ? 0.38 : dims.torsoD * 0.46));
-    bodyGroup.add(tailPivot);
-    if (breed === "bulldog" || breed === "corgi") {
-      var stub = new T.Mesh(new T.SphereGeometry(breed === "corgi" ? 0.095 : 0.075, 10, 8), breed === "corgi" ? accentMat : coatMat);
-      stub.scale.set(0.92, 0.9, 1.25);
-      stub.position.set(0, 0.05, -0.06);
-      tailPivot.add(stub);
-    } else if (breed === "shiba") {
-      // Rabinho enrolado clássico do Shiba Inu
-      var curlTail = new T.Mesh(new T.TorusGeometry(0.11, 0.042, 10, 18, Math.PI * 1.45), coatMat);
-      curlTail.rotation.y = Math.PI / 2;
-      curlTail.position.set(0, 0.15, -0.06);
-      tailPivot.add(curlTail);
-      tailPivot.add(roundedPart(accentMat, 0, 0.24, -0.02, 0.044, 0.044, 0.044));
-    } else if (breed === "husky" || breed === "golden") {
-      // Cauda felpuda e elegante
-      var plumeLen = 0.42;
-      var plume = roundedPart(breed === "husky" ? coatMat : coatMat, 0, 0.19, -0.15, 0.072, plumeLen * 0.56, 0.078);
-      plume.rotation.x = -0.58;
-      tailPivot.add(plume);
-      tailPivot.add(roundedPart(accentMat, 0, 0.34, -0.26, 0.058, 0.088, 0.058));
-    } else if (breed === "poodle") {
-      var pStem = new T.Mesh(new T.CylinderGeometry(0.026, 0.034, 0.26, 8), coatMat);
-      pStem.position.set(0, 0.12, -0.08);
-      pStem.rotation.x = -0.6;
-      tailPivot.add(pStem);
-      var pPom = new T.Mesh(new T.SphereGeometry(0.095, 12, 10), accentMat);
-      pPom.position.set(0, 0.24, -0.17);
-      tailPivot.add(pPom);
-    } else if (breed === "shiitsu") {
-      var sPlume = new T.Mesh(new T.SphereGeometry(0.11, 12, 10), accentMat);
-      sPlume.scale.set(0.82, 1.35, 1.15);
-      sPlume.position.set(0, 0.16, -0.08);
-      sPlume.rotation.x = 0.35;
-      tailPivot.add(sPlume);
-    } else {
-      var tailLen = breed === "salsicha" ? 0.32 : 0.36;
-      var tMesh = new T.Mesh(new T.CylinderGeometry(0.028, 0.048, tailLen, 10), coatMat);
-      tMesh.position.set(0, tailLen * 0.42, -tailLen * 0.32);
-      tMesh.rotation.x = -0.68;
-      tailPivot.add(tMesh);
-      if (breed === "caramelo") {
-        var tTip = new T.Mesh(new T.SphereGeometry(0.036, 8, 8), accentMat);
-        tTip.position.set(0, tailLen * 0.78, -tailLen * 0.6);
-        tailPivot.add(tTip);
-      }
-    }
-
-    // 4. PATAS DIANTEIRAS / BRAÇOS ARTICULADOS + XÍCARA DE CAFÉ NA PATA DIREITA!
-    var arms = [], elbows = [];
-    var coffeeMug = null;
-    var armSpread = dims.torsoW * 0.56;
-    [-armSpread, armSpread].forEach(function (dx, sideIdx) {
+    // 3. BRAÇOS ARTICULADOS + XÍCARA DE CAFÉ OPCIONAL
+    var arms = [], elbows = [], coffeeMug = null;
+    [-1, 1].forEach(function (side) {
       var sh = new T.Group();
-      sh.position.set(dx, shoulderY, 0.04);
+      sh.position.set(side * (dims.torsoW * 0.5 + 0.065), shoulderY, 0);
       bodyGroup.add(sh);
 
-      var uArm = roundedPart(coatMat, 0, -0.095, 0, 0.081, 0.147, 0.076);
-      sh.add(uArm);
+      var pauldron = new T.Mesh(new T.SphereGeometry(0.088, 12, 10), trimMat);
+      pauldron.castShadow = true;
+      sh.add(pauldron);
+
+      var upperArm = new T.Mesh(new T.CylinderGeometry(0.052, 0.046, 0.24, 10), bodyMat);
+      upperArm.position.y = -0.14;
+      upperArm.castShadow = true;
+      sh.add(upperArm);
 
       var elb = new T.Group();
-      elb.position.set(0, -0.21, 0);
+      elb.position.set(0, -0.26, 0);
       sh.add(elb);
 
-      var fArm = roundedPart(coatMat, 0, -0.098, 0, 0.061, 0.13, 0.059);
-      elb.add(fArm);
+      var elbowJoint = new T.Mesh(new T.SphereGeometry(0.048, 10, 8), jointMat);
+      elb.add(elbowJoint);
 
-      if (breed === "poodle") {
-        var wCuff = new T.Mesh(new T.SphereGeometry(0.074, 10, 8), accentMat);
-        wCuff.position.y = -0.14;
-        elb.add(wCuff);
-      }
+      var forearm = new T.Mesh(new T.CylinderGeometry(0.046, 0.052, 0.21, 10), bodyMat);
+      forearm.position.y = -0.11;
+      forearm.castShadow = true;
+      elb.add(forearm);
 
-      var handPaw = new T.Mesh(new T.SphereGeometry(0.064, 10, 8), accentMat);
-      handPaw.scale.set(0.95, 0.78, 1.15);
-      handPaw.position.set(0, -0.21, 0.03);
-      elb.add(handPaw);
-      elb.add(roundedPart(padMat, 0, -0.256, 0.034, 0.031, 0.011, 0.033));
-      [-0.031, 0, 0.031].forEach(function (toe) {
-        elb.add(roundedPart(accentMat, toe, -0.223, 0.079, 0.020, 0.026, 0.027));
-      });
+      var hand = new T.Mesh(new T.SphereGeometry(0.062, 10, 8), jointMat);
+      hand.position.set(0, -0.23, 0.015);
+      hand.castShadow = true;
+      elb.add(hand);
 
-      // Xícara de café quentinho na pata direita (engraçado e charmoso!)
-      if (sideIdx === 1) {
-        coffeeMug = new T.Group();
-        coffeeMug.position.set(0, -0.21, 0.12);
-        var cupMat = new T.MeshStandardMaterial({ color: "#e2ece4", roughness: 0.28 });
-        var cupBody = new T.Mesh(new T.LatheGeometry([
-          new T.Vector2(0, -0.062), new T.Vector2(0.045, -0.062),
-          new T.Vector2(0.057, -0.046), new T.Vector2(0.07, 0.061),
-          new T.Vector2(0.061, 0.061), new T.Vector2(0.052, -0.04),
-          new T.Vector2(0, -0.04)
-        ], 24), cupMat);
-        var rim = new T.Mesh(new T.TorusGeometry(0.0655, 0.0048, 8, 24), cupMat);
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = 0.061;
-        var coffeeTop = new T.Mesh(new T.CircleGeometry(0.059, 24), mat("#58321f", 0, 0.28));
+      // Xícara de café na mão direita (para pausas no balcão de café)
+      if (side === 1 && opts.isAgent) {
+        var mug = new T.Group();
+        mug.position.set(0, -0.25, 0.095);
+        mug.visible = false;
+        var cupMat = new T.MeshStandardMaterial({ color: "#f5efe6", roughness: 0.35 });
+        var cupBody = new T.Mesh(new T.CylinderGeometry(0.052, 0.044, 0.11, 14), cupMat);
+        cupBody.castShadow = true;
+        mug.add(cupBody);
+        var coffeeTop = new T.Mesh(new T.CircleGeometry(0.045, 12), new T.MeshStandardMaterial({ color: "#3b2314", roughness: 0.4 }));
         coffeeTop.rotation.x = -Math.PI / 2;
-        coffeeTop.position.y = 0.043;
-        var cupHandle = new T.Mesh(new T.TorusGeometry(0.033, 0.009, 8, 18), cupMat);
-        cupHandle.rotation.y = Math.PI / 2;
-        cupHandle.position.set(0, -0.004, -0.064);
-        coffeeMug.add(cupBody, rim, coffeeTop, cupHandle);
-        coffeeMug.userData.parentRotation = new T.Quaternion();
-        coffeeMug.userData.steam = Array.from({ length: 3 }, function () {
-          var puff = new T.Mesh(softSphere, new T.MeshBasicMaterial({
-            color: "#fff4de", transparent: true, opacity: 0, depthWrite: false
-          }));
-          coffeeMug.add(puff);
-          return puff;
-        });
-        coffeeMug.visible = false;
-        elb.add(coffeeMug);
+        coffeeTop.position.y = 0.046;
+        mug.add(coffeeTop);
+        var handle = new T.Mesh(new T.TorusGeometry(0.032, 0.009, 6, 12), cupMat);
+        handle.position.set(0.052, 0, 0);
+        mug.add(handle);
+        var steam = [];
+        for (var sp = 0; sp < 3; sp++) {
+          var puff = new T.Mesh(
+            new T.SphereGeometry(1, 8, 6),
+            new T.MeshBasicMaterial({ color: "#fff7ed", transparent: true, opacity: 0.22, depthWrite: false })
+          );
+          mug.add(puff);
+          steam.push(puff);
+        }
+        mug.userData.steam = steam;
+        mug.userData.parentRotation = new T.Quaternion();
+        elb.add(mug);
+        coffeeMug = mug;
       }
 
       arms.push(sh);
       elbows.push(elb);
     });
 
-    // 5. CABEÇA ESCULPIDA POR RAÇA (ZERO cabelo/orelha flutuando — tudo ancorado dentro do crânio!)
+    // 4. CABEÇA COM TELA FACIAL LED DE REAÇÕES
     var head = new T.Group();
-    head.position.set(0, headY, 0.04);
+    head.position.set(0, headY, 0);
     bodyGroup.add(head);
 
-    var r = dims.headR;
-    var cranium = new T.Mesh(new T.SphereGeometry(r, 20, 16), coatMat);
-    if (breed === "bulldog") cranium.scale.set(1.12, 0.94, 1.02);
-    else if (breed === "salsicha") cranium.scale.set(0.92, 0.96, 1.12);
-    cranium.castShadow = true;
-    head.add(cranium);
-    if (breed === "caramelo" || breed === "shiitsu" || breed === "corgi" || breed === "husky") {
-      var blaze = roundedPart(breed === "husky" || breed === "corgi" ? accentMat : markingMat, 0, r * 0.49, r * 0.82,
-        r * (breed === "shiitsu" || breed === "husky" ? 0.26 : 0.18), r * 0.42, r * 0.19);
-      blaze.rotation.x = -0.51;
-      head.add(blaze);
-    }
-    if (breed === "dalmata") {
-      head.add(roundedPart(spotMat, r * 0.44, r * 0.22, r * 0.72, 0.048, 0.044, 0.03));
-      head.add(roundedPart(spotMat, -r * 0.52, r * 0.38, r * 0.56, 0.042, 0.036, 0.028));
-      head.add(roundedPart(spotMat, r * 0.18, r * 0.62, r * 0.44, 0.036, 0.032, 0.026));
-    }
-    if (breed === "shiba" || breed === "husky") {
-      // Bochechas claras estilo urajiro / máscara facial branca
-      [-1, 1].forEach(function (side) {
-        head.add(roundedPart(accentMat, side * r * 0.46, -r * 0.24, r * 0.66, 0.085, 0.072, 0.078));
-      });
-    }
-    if (breed === "bulldog") {
-      var fold = roundedPart(markingMat, 0, r * 0.30, r * 0.91, r * 0.53, 0.030, 0.036);
-      head.add(fold);
-    }
+    var headShell = new T.Mesh(new T.BoxGeometry(dims.headW, dims.headH, dims.headD), bodyMat);
+    headShell.castShadow = true;
+    headShell.receiveShadow = true;
+    head.add(headShell);
 
-    // Focinho proporcional à raça
-    var snout = new T.Mesh(new T.SphereGeometry(dims.snoutW, 14, 12), accentMat);
-    snout.scale.set(1.0, 0.72, dims.snoutL / Math.max(0.08, dims.snoutW));
-    snout.position.set(0, -r * 0.22, r * 0.72 + dims.snoutL * 0.22);
-    snout.castShadow = true;
-    head.add(snout);
+    // Moldura preta arredondada do visor frontal
+    var visorFrame = new T.Mesh(
+      new T.BoxGeometry(dims.headW * 0.88, dims.headH * 0.78, 0.04),
+      bezelMat
+    );
+    visorFrame.position.set(0, 0, dims.headD * 0.5 + 0.004);
+    head.add(visorFrame);
 
-    // Bochechas fofas extras no Bulldog e Shih-tzu
-    if (breed === "bulldog" || breed === "shiitsu") {
-      [-1, 1].forEach(function (side) {
-        var jowl = new T.Mesh(new T.SphereGeometry(breed === "bulldog" ? 0.098 : 0.088, 12, 10), accentMat);
-        jowl.position.set(side * r * 0.42, -r * 0.34, r * 0.68);
-        head.add(jowl);
-      });
-    }
+    // Tela facial dinâmica (CanvasTexture emissiva)
+    var faceCtrl = createFaceScreenController(T, st.led, st.visor);
+    var faceMat = new T.MeshStandardMaterial({
+      map: faceCtrl.texture,
+      emissive: new T.Color("#ffffff"),
+      emissiveMap: faceCtrl.texture,
+      emissiveIntensity: 1.15,
+      roughness: 0.16,
+      metalness: 0.05
+    });
+    var facePlane = new T.Mesh(
+      new T.PlaneGeometry(dims.headW * 0.80, dims.headH * 0.68),
+      faceMat
+    );
+    facePlane.position.set(0, 0, dims.headD * 0.5 + 0.027);
+    head.add(facePlane);
 
-    // Trufa (nariz brilhante)
+    // Módulos laterais (fones/sensores)
     [-1, 1].forEach(function (side) {
-      head.add(roundedPart(accentMat, side * dims.snoutW * 0.45, -r * 0.25,
-        snout.position.z + dims.snoutL * 0.55, dims.snoutW * 0.54, dims.snoutW * 0.48, dims.snoutL * 0.42));
-    });
-    var noseZ = r * 0.72 + dims.snoutL * 0.95;
-    var nose = new T.Mesh(new T.SphereGeometry(breed === "bulldog" ? 0.054 : 0.046, 12, 10), noseMat);
-    nose.scale.set(1.25, 0.85, 0.9);
-    nose.position.set(0, -r * 0.1, noseZ);
-    head.add(nose);
-    head.add(roundedPart(pupilMat, 0, -r * 0.225, noseZ + 0.02, 0.012, 0.028, 0.009));
-
-    // Boca articulada + linguinha (anima ao falar!)
-    var mouth = new T.Group();
-    mouth.position.set(0, -r * 0.42, r * 0.78 + dims.snoutL * 0.32);
-    var mInner = new T.Mesh(new T.BoxGeometry(0.095, 0.026, 0.05), mouthMat);
-    mouth.add(mInner);
-    var tongue = new T.Mesh(new T.SphereGeometry(0.032, 8, 8), tongueMat);
-    tongue.scale.set(0.9, 0.45, 1.3);
-    tongue.position.set(0, -0.015, 0.028);
-    mouth.add(tongue);
-    if (breed === "bulldog") {
-      // Dois dentinhos fofos característicos do Bulldog!
-      [-0.038, 0.038].forEach(function (tx) {
-        var tooth = new T.Mesh(new T.ConeGeometry(0.012, 0.032, 6), eyeWhiteMat);
-        tooth.position.set(tx, 0.018, 0.03);
-        mouth.add(tooth);
-      });
-    }
-    head.add(mouth);
-
-    // Olhos expressivos com brilho (piscam e fecham ao dormir zzz!)
-    var eyeGroups = [];
-    var eyeSep = r * 0.42;
-    [-eyeSep, eyeSep].forEach(function (ex) {
-      var eg = new T.Group();
-      eg.position.set(ex, r * 0.14, r * 0.84);
-      var sclera = new T.Mesh(new T.SphereGeometry(0.044, 12, 10), eyeWhiteMat);
-      var pupil = new T.Mesh(new T.SphereGeometry(0.028, 10, 8), pupilMat);
-      pupil.position.z = 0.026;
-      var catchlight = new T.Mesh(new T.SphereGeometry(0.009, 6, 6), eyeWhiteMat);
-      catchlight.position.set(0.01, 0.012, 0.046);
-      var iris = roundedPart(irisMat, 0, 0, 0.026, 0.033, 0.035, 0.021);
-      pupil.scale.set(0.79, 0.87, 0.65);
-      pupil.position.z = 0.042;
-      catchlight.position.z = 0.057;
-      eg.add(sclera, iris, pupil, catchlight);
-      head.add(eg);
-      var brow = roundedPart(markingMat, ex, r * 0.14 + 0.061, r * 0.87,
-        breed === "bulldog" ? 0.072 : 0.052, breed === "poodle" ? 0.035 : 0.022, 0.033);
-      brow.rotation.z = Math.sign(ex) * (breed === "bulldog" ? 0.28 : -0.16);
-      head.add(brow);
-      eyeGroups.push(eg);
+      var earCap = new T.Mesh(new T.CylinderGeometry(0.072, 0.072, 0.05, 14), trimMat);
+      earCap.rotation.z = Math.PI / 2;
+      earCap.position.set(side * (dims.headW * 0.5 + 0.022), 0, 0);
+      head.add(earCap);
     });
 
-    // Óculos redondos charmosos para Filósofo / Mediador (encaixados rente aos olhos!)
-    if (opts.funcao === "filosofo" || opts.funcao === "mediador") {
-      var frameMat = new T.MeshStandardMaterial({ color: "#d4af37", metalness: 0.72, roughness: 0.25 });
-      [-eyeSep, eyeSep].forEach(function (gx) {
-        var rim = new T.Mesh(new T.TorusGeometry(0.054, 0.008, 8, 18), frameMat);
-        rim.position.set(gx, r * 0.14, r * 0.94);
-        head.add(rim);
-      });
-      var bridge = new T.Mesh(new T.BoxGeometry(eyeSep * 0.75, 0.008, 0.008), frameMat);
-      bridge.position.set(0, r * 0.14, r * 0.94);
-      head.add(bridge);
-    }
-
-    // ORELHAS E TOPETES ANCORADOS DIRETAMENTE NA SUPERFÍCIE DO CRÂNIO (ZERO FLUTUAÇÃO!)
+    // Antenas / detalhes de topo por modelo (animados via `ears`)
     var ears = [];
-    if (breed === "caramelo") {
-      // Orelhas triangulares espertas levemente inclinadas (base embutida no crânio!)
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.62, r * 0.58, -0.02);
-        var earOuter = new T.Mesh(new T.ConeGeometry(0.088, 0.22, 8), earMat);
-        earOuter.position.y = 0.07;
-        earOuter.rotation.z = -side * 0.34;
-        earOuter.rotation.x = 0.18;
-        earOuter.scale.z = 0.62;
-        var lining = roundedPart(earLiningMat, side * 0.022, 0.086, 0.042, 0.035, 0.066, 0.014);
-        lining.rotation.z = earOuter.rotation.z;
-        ep.add(earOuter, lining);
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "salsicha") {
-      // Orelhas longas e caídas coladas nas laterais da cabeça
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.82, r * 0.18, 0.0);
-        var flap = new T.Mesh(new T.SphereGeometry(0.082, 12, 10), earMat);
-        flap.scale.set(0.42, 1.95, 0.92);
-        flap.position.set(side * 0.02, -0.11, 0.02);
-        flap.rotation.z = side * 0.12;
-        var fold = roundedPart(earLiningMat, -side * 0.004, -0.066, 0.073, 0.021, 0.094, 0.019);
-        fold.rotation.z = flap.rotation.z;
-        ep.add(flap, fold);
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "bulldog") {
-      // Orelhinhas dobradas tipo rosa coladas no alto-lateral da cabeça
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.85, r * 0.44, -0.02);
-        var rose = new T.Mesh(new T.SphereGeometry(0.075, 10, 8), earMat);
-        rose.scale.set(0.62, 0.9, 0.85);
-        rose.position.set(side * 0.02, -0.02, 0);
-        rose.rotation.z = side * 0.48;
-        ep.add(rose, roundedPart(earLiningMat, side * 0.012, 0.001, 0.048, 0.034, 0.04, 0.02));
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "shiitsu") {
-      // Orelhas peludas caídas + topete fofo firmemente encaixado no topo do crânio com lacinho
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.84, r * 0.12, 0.0);
-        var earFluff = new T.Mesh(new T.SphereGeometry(0.095, 12, 10), earMat);
-        earFluff.scale.set(0.55, 1.62, 0.88);
-        earFluff.position.set(side * 0.02, -0.09, 0);
-        ep.add(earFluff,
-          roundedPart(earMat, side * 0.025, -0.16, 0.066, 0.048, 0.082, 0.044),
-          roundedPart(accentMat, -side * 0.018, -0.085, 0.063, 0.034, 0.079, 0.034));
-        head.add(ep);
-        ears.push(ep);
-      });
-      // Topete ancorado DENTRO do topo do crânio (y = r * 0.82 -> zero espaço vazio!)
-      var tuft = new T.Mesh(new T.SphereGeometry(0.11, 12, 10), accentMat);
-      tuft.scale.set(1.05, 0.78, 0.95);
-      tuft.position.set(0, r * 0.82, 0.03);
-      head.add(tuft);
-      var miniBow = new T.Mesh(new T.BoxGeometry(0.09, 0.038, 0.032), collarMat);
-      miniBow.position.set(0, r * 0.72, 0.1);
-      head.add(miniBow);
-    } else if (breed === "poodle") {
-      // Coroa fofa cacheada firmemente embutida no topo do crânio + orelhas pompom coladas nas laterais
-      var crown = new T.Mesh(new T.SphereGeometry(r * 0.82, 14, 12), coatMat);
-      crown.scale.set(1.04, 0.74, 1.0);
-      crown.position.set(0, r * 0.66, 0.0);
-      head.add(crown);
-      for (var curl = 0; curl < 7; curl++) {
-        var angle = curl * Math.PI * 2 / 7;
-        head.add(roundedPart(curl % 2 ? coatMat : accentMat, Math.cos(angle) * r * 0.57,
-          r * 0.91, Math.sin(angle) * r * 0.49, 0.078, 0.072, 0.077));
-      }
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.86, r * 0.15, -0.02);
-        var eTop = new T.Mesh(new T.SphereGeometry(0.088, 12, 10), earMat);
-        eTop.position.set(side * 0.02, -0.04, 0);
-        var eBot = new T.Mesh(new T.SphereGeometry(0.096, 12, 10), coatMat);
-        eBot.position.set(side * 0.03, -0.15, 0);
-        ep.add(eTop, eBot);
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "husky" || breed === "shiba") {
-      // Orelhas triangulares eretas e pontudas (Husky / Shiba Inu)
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.56, r * 0.62, -0.02);
-        var earH = breed === "husky" ? 0.25 : 0.21;
-        var earCone = new T.Mesh(new T.ConeGeometry(0.088, earH, 8), earMat);
-        earCone.position.y = earH * 0.38;
-        earCone.rotation.z = -side * 0.18;
-        earCone.rotation.x = 0.12;
-        earCone.scale.z = 0.6;
-        var inner = roundedPart(breed === "husky" ? accentMat : earLiningMat, side * 0.012, earH * 0.36, 0.036, 0.036, 0.068, 0.014);
-        inner.rotation.z = earCone.rotation.z;
-        ep.add(earCone, inner);
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "corgi") {
-      // Orelhonas grandes e arredondadas eretas típicas do Corgi!
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.62, r * 0.58, -0.02);
-        var bigEar = roundedPart(coatMat, side * 0.05, 0.11, 0, 0.095, 0.155, 0.042);
-        bigEar.rotation.z = -side * 0.32;
-        var inner = roundedPart(earLiningMat, side * 0.052, 0.11, 0.024, 0.058, 0.105, 0.018);
-        inner.rotation.z = bigEar.rotation.z;
-        ep.add(bigEar, inner);
-        head.add(ep);
-        ears.push(ep);
-      });
-    } else if (breed === "golden" || breed === "dalmata") {
-      // Orelhas médias caídas e macias nas laterais da cabeça
-      [-1, 1].forEach(function (side) {
-        var ep = new T.Group();
-        ep.position.set(side * r * 0.82, r * 0.26, 0.01);
-        var earMatUse = breed === "dalmata" ? spotMat : earMat;
-        var flap = roundedPart(earMatUse, side * 0.03, -0.095, 0.02, 0.046, 0.145, 0.075);
-        flap.rotation.z = side * 0.16;
-        ep.add(flap);
-        if (breed === "golden") {
-          ep.add(roundedPart(coatMat, side * 0.035, -0.145, 0.03, 0.038, 0.08, 0.056));
-        }
-        head.add(ep);
-        ears.push(ep);
-      });
+    function addAntenna(x, y, z, h, rotZ) {
+      var piv = new T.Group();
+      piv.position.set(x, y, z);
+      piv.rotation.z = rotZ || 0;
+      var stem = new T.Mesh(new T.CylinderGeometry(0.014, 0.018, h, 8), jointMat);
+      stem.position.y = h * 0.5;
+      piv.add(stem);
+      var tip = new T.Mesh(new T.SphereGeometry(0.036, 10, 8), ledMat);
+      tip.position.y = h;
+      piv.add(tip);
+      head.add(piv);
+      ears.push(piv);
+    }
+
+    var topY = dims.headH * 0.5;
+    if (st.antenna === "twin" || st.antenna === "ears") {
+      addAntenna(-0.13, topY, 0, st.antenna === "ears" ? 0.22 : 0.18, 0.16);
+      addAntenna(0.13, topY, 0, st.antenna === "ears" ? 0.22 : 0.18, -0.16);
+    } else if (st.antenna === "horns") {
+      addAntenna(-0.16, topY - 0.01, 0.02, 0.15, 0.35);
+      addAntenna(0.16, topY - 0.01, 0.02, 0.15, -0.35);
+    } else if (st.antenna === "crown") {
+      addAntenna(-0.12, topY, 0, 0.13, 0.18);
+      addAntenna(0, topY, 0, 0.19, 0);
+      addAntenna(0.12, topY, 0, 0.13, -0.18);
+    } else if (st.antenna === "halo") {
+      var halo = new T.Mesh(new T.TorusGeometry(0.18, 0.018, 8, 24), ledMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, topY + 0.11, 0);
+      head.add(halo);
+      ears.push(halo);
+    } else if (st.antenna === "radar") {
+      var rPiv = new T.Group();
+      rPiv.position.set(0, topY, 0);
+      var rStem = new T.Mesh(new T.CylinderGeometry(0.016, 0.02, 0.12, 8), jointMat);
+      rStem.position.y = 0.06;
+      rPiv.add(rStem);
+      var dish = new T.Mesh(new T.CylinderGeometry(0.11, 0.03, 0.05, 14), trimMat);
+      dish.position.y = 0.14;
+      dish.rotation.x = 0.35;
+      rPiv.add(dish);
+      head.add(rPiv);
+      ears.push(rPiv);
+    } else if (st.antenna === "fin") {
+      var fin = new T.Mesh(new T.BoxGeometry(0.035, 0.14, 0.24), trimMat);
+      fin.position.set(0, topY + 0.06, -0.02);
+      head.add(fin);
+      ears.push(fin);
+    } else {
+      addAntenna(0, topY, 0, 0.19, 0);
+    }
+
+    // Coroa discreta extra para o Mediador
+    if (opts.funcao === "mediador") {
+      var badge = new T.Mesh(new T.OctahedronGeometry(0.05, 0), new T.MeshStandardMaterial({
+        color: "#fbbf24", emissive: "#f59e0b", emissiveIntensity: 0.9, metalness: 0.7, roughness: 0.2
+      }));
+      badge.position.set(0, topY + 0.24, 0);
+      head.add(badge);
     }
 
     return {
@@ -612,41 +712,38 @@ export function criarAvatares(T, cena, labelsEl, el) {
       legs: legs,
       knees: knees,
       ears: ears,
-      tail: tailPivot,
-      eyeGroups: eyeGroups,
-      mouth: mouth,
+      tail: null,
+      eyeGroups: [],
+      mouth: null,
       coffeeMug: coffeeMug,
-      breed: breed,
-      yOff: dims.yOff
+      faceCtrl: faceCtrl,
+      chestCoreMat: ledMat,
+      breed: modelId,
+      modelId: modelId
     };
   }
 
-  function buildAgentMesh(spec, home, chassiId) {
-    var rig = buildDogRig({
-      breed: chassiId,
-      isAgent: true,
-      fornecedor: spec.fornecedor || "",
-      funcao: spec.funcao || ""
-    });
+  function buildAgentMesh(spec, home, ch) {
+    var modelId = ch ? normalizarModeloRobo(ch) : escolherChassi(spec, null);
+    var rig = buildRobotRig({ breed: modelId, isAgent: true, funcao: spec.funcao });
+    if (home) {
+      rig.g.position.set(home.x || 0, home.y || 0, home.z || 0);
+      rig.g.rotation.y = home.yaw || 0;
+    }
 
-    rig.g.position.set(home.x, home.y || 0, home.z);
-    rig.g.rotation.y = home.yaw || 0;
-    scene.add(rig.g);
-
-    var ringMat = new T.MeshStandardMaterial({ color: "#34d399", emissive: "#10b981", emissiveIntensity: 1.2, roughness: 0.35 });
-    var ring = new T.Mesh(new T.TorusGeometry(0.68, 0.035, 8, 28), ringMat);
+    var ringMat = mat("#34d399", 0.35, 0.2, "#10b981", 1.25);
+    var ring = new T.Mesh(new T.TorusGeometry(0.56, 0.032, 8, 28), ringMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.05;
     ring.visible = false;
     rig.g.add(ring);
 
-    var label = el("div", { class: "agentlabel" });
-    var emoteEl = el("div", { class: "aa-emote", hidden: true });
-    var zzzEl = el("div", { class: "aa-zzz", hidden: true }, [
-      el("span", { text: "Z" }),
-      el("span", { text: "z" }),
-      el("span", { text: "z" })
-    ]);
+    scene.add(rig.g);
+
+    var label = el("div", { class: "agentlabel", text: spec.name });
+    var emoteEl = el("div", { class: "agentemote", hidden: true });
+    var zzzEl = el("div", { class: "agentzzz", hidden: true, text: "Zzz" });
+
     var bubbleTitle = el("strong", { text: spec.name });
     var bubbleReplay = el("button", { type: "button", class: "aa-bbl-btn", title: "Reler fala", text: "↺" });
     var bubbleFast = el("button", { type: "button", class: "aa-bbl-btn", title: "Mostrar tudo", text: "⏭" });
@@ -661,12 +758,16 @@ export function criarAvatares(T, cena, labelsEl, el) {
     labelsEl.append(label, emoteEl, zzzEl, bubble);
 
     return {
-      chassis: rig.breed,
+      chassis: rig.modelId,
       hoverGroup: null,
       extraLegs: [],
       wheels: [],
       orbitRings: [],
       coffeeMug: rig.coffeeMug,
+      faceCtrl: rig.faceCtrl,
+      chestCoreMat: rig.chestCoreMat,
+      faceReaction: "neutro",
+      faceReactionUntil: 0,
       g: rig.g,
       bodyGroup: rig.bodyGroup,
       head: rig.head,
@@ -675,9 +776,9 @@ export function criarAvatares(T, cena, labelsEl, el) {
       legs: rig.legs,
       knees: rig.knees,
       ears: rig.ears,
-      tail: rig.tail,
-      eyeGroups: rig.eyeGroups,
-      mouth: rig.mouth,
+      tail: null,
+      eyeGroups: [],
+      mouth: null,
       ring: ring,
       ringMat: ringMat,
       label: label,
@@ -694,21 +795,24 @@ export function criarAvatares(T, cena, labelsEl, el) {
     };
   }
 
-  /* ---------------- Modelo 3D do Operador (Cachorro escolhível pelo usuário + Multiplayer Nostr) ---------------- */
+  /* ---------------- Modelo 3D do Operador (Robô escolhível pelo usuário + Multiplayer Nostr) ---------------- */
   function criarOperador(opts) {
     opts = opts || {};
-    var curBreed = BREED_ORDER.indexOf(opts.breed) >= 0 ? opts.breed : "caramelo";
+    var curModel = normalizarModeloRobo(opts.breed || opts.modelId);
+    var curReaction = opts.reaction || "neutro";
     var g = new T.Group();
     g.position.set(opts.x || 0, opts.y || 0.15, opts.z || 6.4);
     scene.add(g);
 
     var rig = null;
-    function rebuildVisual(nextBreed) {
-      if (rig && rig.g) g.remove(rig.g);
-      curBreed = BREED_ORDER.indexOf(nextBreed) >= 0 ? nextBreed : "caramelo";
-      rig = buildDogRig({ breed: curBreed, isAgent: false, funcao: "" });
+    function rebuildVisual(nextModel) {
+      if (rig && rig.g) {
+        g.remove(rig.g);
+        disposeObject3D(rig.g);
+      }
+      curModel = normalizarModeloRobo(nextModel);
+      rig = buildRobotRig({ breed: curModel, isAgent: false, funcao: "" });
       g.add(rig.g);
-      // Pequeno anel identificador discreto sob as patinhas do operador
       var opRing = new T.Mesh(
         new T.TorusGeometry(0.46, 0.025, 8, 24),
         new T.MeshStandardMaterial({ color: opts.accent || "#34d399", emissive: opts.accent || "#10b981", emissiveIntensity: 0.9, roughness: 0.35 })
@@ -716,28 +820,35 @@ export function criarAvatares(T, cena, labelsEl, el) {
       opRing.rotation.x = Math.PI / 2;
       opRing.position.y = 0.04;
       rig.g.add(opRing);
+      if (rig.faceCtrl) rig.faceCtrl.render(curReaction, { blink: false, talking: false, phase: 0 });
     }
-    rebuildVisual(curBreed);
+    rebuildVisual(curModel);
 
     var label = null;
     if (opts.showLabel) {
       label = el("div", { class: "agentlabel operator-label", text: opts.name || "Operador" });
-      label.append(el("small", { text: (opts.role || "Operador") + " · " + curBreed }));
+      label.append(el("small", { text: (opts.role || "Operador") + " · " + curModel }));
       labelsEl.append(label);
     }
 
     return {
       id: opts.id || "local",
       name: opts.name || "Você",
-      get breed() { return curBreed; },
+      get breed() { return curModel; },
+      get reaction() { return curReaction; },
       setBreed: function (b) {
-        if (b && b !== curBreed) {
-          rebuildVisual(b);
+        var norm = normalizarModeloRobo(b);
+        if (norm && norm !== curModel) {
+          rebuildVisual(norm);
           if (label) {
             label.textContent = opts.name || "Operador";
-            label.append(el("small", { text: (opts.role || "Operador") + " · " + curBreed }));
+            label.append(el("small", { text: (opts.role || "Operador") + " · " + curModel }));
           }
         }
+      },
+      setReaction: function (r) {
+        curReaction = r || "neutro";
+        if (rig && rig.faceCtrl) rig.faceCtrl.render(curReaction, { blink: false, talking: false, phase: 0 });
       },
       g: g,
       get bodyGroup() { return rig.bodyGroup; },
@@ -750,18 +861,16 @@ export function criarAvatares(T, cena, labelsEl, el) {
         g.position.set(pos.x, pos.y, pos.z);
         g.rotation.y = yaw + Math.PI;
         var moving = speed > 0.15;
-        var blink = Math.abs((elapsed % 4.3) - 4.10);
-        rig.eyeGroups.forEach(function (eye) {
-          eye.scale.y = 0.09 + 0.91 * Math.min(1, blink / 0.11);
-        });
-        rig.ears.forEach(function (ear, index) {
-          ear.rotation.x = Math.sin(elapsed * (moving ? 10 : 2.3) + index * 0.55) * (moving ? 0.10 : 0.025);
-        });
-        var pitch = moving && !sitting ? Math.sin(elapsed * 10) * 0.075 : Math.sin(elapsed * 1.7) * 0.024;
-        rig.head.rotation.x += (pitch - rig.head.rotation.x) * Math.min(1, dt * 8);
-        if (rig.tail) {
-          rig.tail.rotation.y = Math.sin(elapsed * (moving ? 11 : 4.5)) * (moving ? 0.45 : 0.24);
+        var blinkCycle = elapsed % 4.3;
+        var isBlink = blinkCycle > 4.14;
+        if (rig && rig.faceCtrl) {
+          rig.faceCtrl.render(curReaction, { blink: isBlink, talking: false, phase: elapsed });
         }
+        rig.ears.forEach(function (ear, index) {
+          ear.rotation.x = Math.sin(elapsed * (moving ? 10 : 2.3) + index * 0.55) * (moving ? 0.12 : 0.03);
+        });
+        var pitch = moving && !sitting ? Math.sin(elapsed * 10) * 0.065 : Math.sin(elapsed * 1.7) * 0.022;
+        rig.head.rotation.x += (pitch - rig.head.rotation.x) * Math.min(1, dt * 8);
         if (sitting) {
           rig.bodyGroup.position.y = -0.14;
           rig.legs[0].rotation.x = -1.35; rig.legs[1].rotation.x = -1.35;
@@ -785,6 +894,7 @@ export function criarAvatares(T, cena, labelsEl, el) {
       },
       destroy: function () {
         scene.remove(g);
+        disposeObject3D(g);
         if (label) label.remove();
       }
     };
@@ -801,19 +911,22 @@ export function criarAvatares(T, cena, labelsEl, el) {
       },
       getLocal: function () { return local; },
       upsertRemote: function (id, state) {
+        state = state || {};
         var op = remotes.get(id);
         if (!op) {
           op = criarOperador({
             id: id,
             name: state.name || ("Operador " + id),
             role: state.role || "Operador (Nostr)",
-            breed: state.breed || "caramelo",
+            breed: state.breed || "atlas",
+            reaction: state.reaction || "neutro",
             accent: state.accent || "#38bdf8",
             showLabel: true
           });
           remotes.set(id, op);
-        } else if (state.breed) {
-          op.setBreed(state.breed);
+        } else {
+          if (state.breed) op.setBreed(state.breed);
+          if (state.reaction) op.setReaction(state.reaction);
         }
         if (state.pos) {
           op.updatePose(0.016, performance.now() / 1000, state.pos, state.yaw || 0, state.speed || 0, Boolean(state.sitting));

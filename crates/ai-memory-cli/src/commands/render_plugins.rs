@@ -24,9 +24,9 @@ use super::render_shared::{CLAUDE_CODE_EVENTS, CODEX_EVENTS};
 use crate::cli::RenderPluginsArgs;
 
 /// The repository the catalogs point at.
-const REPOSITORY_URL: &str = "https://github.com/akitaonrails/ai-memory";
+const REPOSITORY_URL: &str = "https://github.com/GutoD4C/estacao-ai";
 /// The project's landing page, used for every manifest's `homepage`.
-const HOMEPAGE_URL: &str = "https://aimemory.sh";
+const HOMEPAGE_URL: &str = "https://github.com/GutoD4C/estacao-ai";
 /// The marketplace name and the plugin name; installs as `estacao-ai@estacao-ai`.
 pub(crate) const MARKETPLACE_NAME: &str = "estacao-ai";
 /// The plugin's name inside its marketplace.
@@ -112,7 +112,7 @@ fn git_subdir(path: &str, version: &str) -> Value {
         "source": "git-subdir",
         "url": format!("{REPOSITORY_URL}.git"),
         "path": path,
-        "ref": format!("v{version}"),
+        "ref": format!("estacao-{version}"),
     })
 }
 
@@ -338,10 +338,10 @@ mod tests {
         let codex = json_of(&files, "plugins/codex/.codex-plugin/plugin.json");
         assert_eq!(codex["version"], "9.8.7");
         let catalog = json_of(&files, ".claude-plugin/marketplace.json");
-        assert_eq!(catalog["plugins"][0]["source"]["ref"], "v9.8.7");
+        assert_eq!(catalog["plugins"][0]["source"]["ref"], "estacao-9.8.7");
         assert_eq!(catalog["plugins"][0]["version"], "9.8.7");
         let catalog = json_of(&files, ".agents/plugins/marketplace.json");
-        assert_eq!(catalog["plugins"][0]["source"]["ref"], "v9.8.7");
+        assert_eq!(catalog["plugins"][0]["source"]["ref"], "estacao-9.8.7");
     }
 
     /// The plugin wires exactly the events `install-hooks` wires, through the

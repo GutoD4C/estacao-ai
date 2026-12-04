@@ -135,9 +135,13 @@ fn plugin_versions_and_catalog_refs_match_the_workspace() {
         assert_eq!(json["name"], "estacao-ai", "{catalog}");
         for plugin in json["plugins"].as_array().unwrap() {
             assert_eq!(plugin["name"], "estacao-ai", "{catalog}");
-            assert_eq!(plugin["source"]["ref"], format!("v{VERSION}"), "{catalog}");
             assert_eq!(
-                plugin["source"]["url"], "https://github.com/akitaonrails/ai-memory.git",
+                plugin["source"]["ref"],
+                format!("estacao-{VERSION}"),
+                "{catalog}"
+            );
+            assert_eq!(
+                plugin["source"]["url"], "https://github.com/GutoD4C/estacao-ai.git",
                 "{catalog}"
             );
         }

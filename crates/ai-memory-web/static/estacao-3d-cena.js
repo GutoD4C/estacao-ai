@@ -41,27 +41,6 @@ export const CHALET_ZONES = {
       { x: -7.5, z: 2.2, yaw: -2.2, seat: false }
     ]
   },
-  tv: {
-    id: "tv",
-    label: "Cantinho da TV",
-    area: "Chalé",
-    state: "tv",
-    lookAt: { x: 11.4, z: -1.6 },
-    slots: [
-      { x: 7.45, z: -2.8, yaw: Math.PI / 2, seat: true },
-      { x: 7.45, z: -1.6, yaw: Math.PI / 2, seat: true },
-      { x: 7.45, z: -0.4, yaw: Math.PI / 2, seat: true },
-      { x: 8.5, z: -4.2, yaw: 0.72, seat: true },
-      { x: 8.5, z: 1.0, yaw: 2.42, seat: true },
-      { x: 6.2, z: -3.6, yaw: 1.2, seat: false },
-      { x: 6.2, z: -1.6, yaw: Math.PI / 2, seat: false },
-      { x: 6.2, z: 0.4, yaw: 1.9, seat: false },
-      { x: 7.4, z: 2.0, yaw: 2.2, seat: false },
-      { x: 7.4, z: -5.2, yaw: 0.9, seat: false },
-      { x: 5.4, z: -2.6, yaw: 1.4, seat: false },
-      { x: 5.4, z: -0.6, yaw: 1.7, seat: false }
-    ]
-  },
   mesa: {
     id: "mesa",
     label: "Mesa de Trabalho",
@@ -323,7 +302,7 @@ function makeProceduralTextures(T) {
   };
 }
 
-export function criarCena(T, mode, getTvStatus) {
+export function criarCena(T, mode) {
   var scene = new T.Scene();
   var isChalet = mode === "juri";
   scene.background = new T.Color(isChalet ? "#b8d0e4" : "#c9d8d5");
@@ -334,7 +313,7 @@ export function criarCena(T, mode, getTvStatus) {
   var sun = new T.DirectionalLight(isChalet ? "#fff2d6" : "#fff2d6", isChalet ? 2.3 : 3.15);
   sun.position.set(isChalet ? 28 : -22, isChalet ? 40 : 46, isChalet ? 34 : 26);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, isChalet
     ? { left: -36, right: 36, top: 40, bottom: -28, near: 2, far: 130 }
     : { left: -42, right: 42, top: 42, bottom: -42 });
@@ -428,76 +407,6 @@ export function criarCena(T, mode, getTvStatus) {
     side: T.DoubleSide,
     depthWrite: false
   });
-  var speakerGlowMat = new T.MeshStandardMaterial({ color: "#34d399", emissive: "#059669", emissiveIntensity: 0.35, roughness: 0.35 });
-
-  // Smart TV 3D interativa + Caixas de som
-  var tvMeshes = [], speakerRings = [], tvScreenMesh = null;
-  var redrawTv = function () {};
-  function criarSmartTV3D(x, y, z, rotY, scaleW) {
-    var sc = scaleW || 1;
-    var g = new T.Group();
-    g.position.set(x, y, z);
-    g.rotation.y = rotY;
-    g.scale.setScalar(sc);
-    scene.add(g);
-    var frame1 = box(5.4, 3.2, 0.18, 0, 0, 0, "#141418", g);
-    var frame2 = box(5.12, 2.94, 0.06, 0, 0, 0.09, "#09090b", g);
-    frame1.userData.tv = true;
-    frame2.userData.tv = true;
-    tvMeshes.push(frame1, frame2);
-    var cv = document.createElement("canvas");
-    cv.width = 768; cv.height = 432;
-    var ctx = cv.getContext("2d");
-    var tex = new T.CanvasTexture(cv);
-    function desenharTela() {
-      ctx.fillStyle = "#0b0b0e";
-      ctx.fillRect(0, 0, 768, 432);
-      var grd = ctx.createLinearGradient(0, 0, 768, 432);
-      grd.addColorStop(0, "#16161b");
-      grd.addColorStop(1, "#0a0a0d");
-      ctx.fillStyle = grd;
-      ctx.fillRect(14, 14, 740, 404);
-      ctx.fillStyle = "#dc2626";
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(318, 118, 132, 88, 20);
-      else ctx.fillRect(318, 118, 132, 88);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(370, 144); ctx.lineTo(370, 182); ctx.lineTo(406, 163);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#f4f4f5";
-      ctx.font = "700 28px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(getTvStatus(), 384, 266);
-      ctx.fillStyle = "#a1a1aa";
-      ctx.font = "500 20px sans-serif";
-      ctx.fillText("Pressione [E] para abrir YouTube & Música", 384, 318);
-      tex.needsUpdate = true;
-    }
-    desenharTela();
-    redrawTv = desenharTela;
-    var screen = new T.Mesh(new T.PlaneGeometry(4.95, 2.78), new T.MeshBasicMaterial({ map: tex }));
-    screen.position.set(0, 0, 0.13);
-    screen.userData.tv = true;
-    g.add(screen);
-    tvScreenMesh = screen;
-    tvMeshes.push(screen);
-    // Soundbar e torres acústicas de madeira e metal
-    box(3.8, 0.22, 0.28, 0, -1.85, 0.12, "#1f1f24", g);
-    [-3.1, 3.1].forEach(function (sx) {
-      box(0.58, 2.2, 0.56, sx, -1.05, 0.14, "#30251e", g);
-      var woofer = new T.Mesh(new T.TorusGeometry(0.18, 0.032, 8, 24), speakerGlowMat);
-      woofer.position.set(sx, -0.68, 0.43);
-      g.add(woofer);
-      speakerRings.push(woofer);
-      var woofer2 = new T.Mesh(new T.TorusGeometry(0.13, 0.026, 8, 24), speakerGlowMat);
-      woofer2.position.set(sx, -1.3, 0.43);
-      g.add(woofer2);
-      speakerRings.push(woofer2);
-    });
-    return g;
-  }
 
   /* ---------------- Sistema Complexo de Fogo Volumétrico (Lareira + Fogueira) ---------------- */
   var fireSystems = [];
@@ -802,7 +711,7 @@ export function criarCena(T, mode, getTvStatus) {
     return g;
   }
 
-  function camaAlmofadaTV(x, z, ang, cor, trimCor) {
+  function camaAlmofadaLounge(x, z, ang, cor, trimCor) {
     var g = new T.Group();
     g.position.set(x, 0.155, z);
     g.rotation.y = ang || 0;
@@ -1387,7 +1296,7 @@ export function criarCena(T, mode, getTvStatus) {
       }
     });
 
-    // RODA DE ALMOFADAS FOFAS EM FERRADURA (confortável para os cachorros e visão livre da lareira!)
+    // RODA DE ALMOFADAS FOFAS EM FERRADURA (confortável para os robôs e visão livre da lareira!)
     var cushionPalettes = [
       ["#6a4a35", "#9e8169"], ["#3f554c", "#6f8a7d"], ["#464e5c", "#747e91"],
       ["#6d4f43", "#a28475"], ["#435059", "#72828e"], ["#5c4c3f", "#8f7d6c"]
@@ -1483,30 +1392,21 @@ export function criarCena(T, mode, getTvStatus) {
       mesh: coffeeTray
     });
 
-    // 3. CANTINHO DA SMART TV COM PAINEL RIPADO E ALMOFADÃO LOUNGE (Parede Leste)
+    // 3. CANTINHO LOUNGE COM PAINEL RIPADO E ALMOFADÃO (Parede Leste)
     for (var rz = -4.3; rz <= 1.3; rz += 0.36) {
       box(0.08, 3.6, 0.14, 11.78, 2.55, rz, "#4b3423");
     }
-    criarSmartTV3D(11.42, 2.75, -1.6, -Math.PI / 2, 1.0);
-    var tvBed = camaAlmofadaTV(7.45, -1.6, Math.PI / 2, "#404652", "#6d7584");
+    var loungeBed = camaAlmofadaLounge(7.45, -1.6, Math.PI / 2, "#404652", "#6d7584");
     box(0.95, 0.4, 1.85, 9.25, 0.34, -1.6, timberDark);
     registerInteractable({
-      id: "tv",
-      type: "tv",
-      label: function () { return "Abrir Smart TV (YouTube & Música)"; },
-      pos: new T.Vector3(11.2, 2.4, -1.6),
-      radius: 5.2,
-      mesh: tvScreenMesh
-    });
-    registerInteractable({
-      id: "seat_tv",
+      id: "seat_lounge",
       type: "seat",
-      label: function () { return "Deitar/sentar na almofada da TV"; },
+      label: function () { return "Sentar no lounge"; },
       pos: new T.Vector3(7.45, 0.5, -1.6),
       seatPos: new T.Vector3(7.5, 1.05, -1.6),
       seatYaw: -Math.PI / 2,
       radius: 2.8,
-      mesh: tvBed
+      mesh: loungeBed
     });
 
     // 4. MESA BAIXA DE REUNIÃO COM ALMOFADAS (Sudoeste interno)
@@ -1909,56 +1809,6 @@ export function criarCena(T, mode, getTvStatus) {
       { x: 11.5, z: 22.0, hw: 2.0, hd: 0.78 },
       { x: 15.5, z: 28.0, hw: 4.4, hd: 4.4 }
     ];
-  } else {
-    // ESCRITÓRIO 3D DE ENGENHARIA (Projetos)
-    rooms = [
-      { name: "Coordenação & Lounge", x: -12, z: -9, palette: 2 },
-      { name: "Desenvolvimento (Baias Separadas)", x: 12, z: -9, palette: 0 },
-      { name: "Testes & QA/Segurança", x: -12, z: 9, palette: 3 },
-      { name: "Docs & Publicação Git", x: 12, z: 9, palette: 1 }
-    ];
-    palettes = [
-      { name: "Natural · carvalho e sálvia", wood: "#bb9264", fabric: "#52525b", floor: "#c1ad8c", accent: "#34d399" },
-      { name: "Criativo · terracota e ardósia", wood: "#c6a981", fabric: "#7c584c", floor: "#d1c2a5", accent: "#7f9ec7" },
-      { name: "Executivo · nogueira e grafite", wood: "#866346", fabric: "#3f3f46", floor: "#a8957c", accent: "#bca677" },
-      { name: "Contemporâneo · pedra e verde", wood: "#b4aa93", fabric: "#52655e", floor: "#c8ccc1", accent: "#34d399" }
-    ];
-    box(49, 0.55, 37, 0, -0.3, 0, "#3f4448");
-    box(48, 0.12, 36, 0, 0.02, 0, "#d4d4d8");
-    rooms.forEach(function (r) {
-      var g = new T.Group();
-      scene.add(g);
-      r.floor = g;
-      box(23.6, 0.045, 17.6, r.x, 0.12, r.z, palettes[r.palette].floor, g);
-      for (var k = 0; k < 24; k++) box(0.025, 0.006, 17.3, r.x - 11.3 + k * 0.96, 0.147, r.z, "#a9a38b", g);
-      textSprite(r.name.toUpperCase(), r.x, 4.9, r.z - 7.2, 0.8, "#27272a");
-    });
-    box(48, 0.04, 3.2, 0, 0.18, 0, "#a1a1aa");
-    box(3.2, 0.04, 36, 0, 0.18, 0, "#a1a1aa");
-    box(48, 1.4, 0.22, 0, 0.75, -18, "#c8c9b9");
-    box(0.22, 5.4, 36, -24, 2.7, 0, "#c8c9b9");
-    for (var gx = -22; gx < 24; gx += 4) { box(3.8, 3, 0.09, gx, 3, -17.85, glass); box(0.075, 3.3, 0.13, gx - 1.95, 3, -17.75, "#71717a"); }
-    for (var lx = -22; lx < 24; lx += 1) box(0.32, 0.016, 0.045, lx, 0.21, -1.55, glow);
-    for (var lz = -16; lz < 18; lz += 1) box(0.045, 0.016, 0.32, 1.55, 0.21, lz, glow);
-    criarSmartTV3D(-23.4, 3.5, -4.0, Math.PI / 2, 1.25);
-    box(0.16, 2.1, 13.6, 10.2, 1.15, -9.5, "#3f3f46");
-    box(0.08, 1.1, 13.4, 10.2, 2.75, -9.5, glass);
-    box(16.0, 2.1, 0.16, 10.2, 1.15, -9.2, "#3f3f46");
-    box(15.8, 1.1, 0.08, 10.2, 2.75, -9.2, glass);
-    textSprite("BAIA DEV 1", 6.0, 3.2, -14.4, 0.58, "#18181b");
-    textSprite("BAIA DEV 2", 14.5, 3.2, -14.4, 0.58, "#18181b");
-    textSprite("BAIA DEV 3", 6.0, 3.2, -4.0, 0.58, "#18181b");
-    textSprite("BAIA DEV 4", 14.5, 3.2, -4.0, 0.58, "#18181b");
-    itemNames = { desk: "Mesa de trabalho", sofa: "Sofá", meeting: "Mesa de reunião", plant: "Planta", shelf: "Estante", lab: "Bancada de testes", server: "Servidor", coffee: "Mesa de centro", reception: "Balcão release/PR" };
-    dims = { desk: [4.0, 3.2], sofa: [3.8, 1.8], meeting: [5.4, 5.4], plant: [1.2, 1.2], shelf: [3.5, 0.9], lab: [4.7, 2.3], server: [1.5, 1.3], coffee: [3, 1.6], reception: [5, 1.5] };
-    var layouts = [
-      [["desk", -4, -4.5], ["meeting", 3.5, 1], ["shelf", -9.5, -3, Math.PI / 2], ["sofa", -5, 4.8], ["coffee", -5, 3.2], ["plant", 9, 5.5], ["plant", -9.5, -6]],
-      [["desk", -6, -4.2], ["desk", 2.5, -4.2], ["desk", -6, 3.2], ["desk", 2.5, 3.2], ["server", 9.5, -5], ["server", 9.5, -3], ["plant", 9.5, 5.8]],
-      [["lab", -6, -3.5], ["desk", 4, -3.5], ["server", -9.5, 4], ["desk", 4, 4.2], ["meeting", -3, 3.5], ["plant", -9.5, -6], ["plant", 9.5, 6]],
-      [["desk", -5.5, -4], ["shelf", -9.5, 0, Math.PI / 2], ["shelf", -9.5, 4, Math.PI / 2], ["reception", 4.5, 3.8], ["meeting", 3.5, -3.2], ["plant", 9.5, -6]]
-    ];
-    layouts.forEach(function (items, r) { items.forEach(function (it) { addFurniture(it[0], r, rooms[r].x + it[1], rooms[r].z + it[2], it[3] || 0); }); });
-    blockedAreas = [{ x: 10.2, z: -9.5, hw: 0.35, hd: 6.9 }, { x: 10.2, z: -9.2, hw: 8.1, hd: 0.35 }];
   }
 
   function setTimeOfDay(preset) {
@@ -2120,12 +1970,11 @@ export function criarCena(T, mode, getTvStatus) {
   }
 
   function describeLocation(x, z) {
-    if (!isChalet) return "Escritório 3D";
     if (z <= 10.0) {
       if (x < -5.8 && z > 2.5) return "Chalé · Mesa de Trabalho";
       if (x < -7.2 && z <= 2.5) return "Chalé · Balcão de Café";
       if (x > 5.8 && z < -4.8) return "Chalé · Biblioteca";
-      if (x > 5.6 && z >= -4.8 && z <= 2.8) return "Chalé · Cantinho da TV";
+      if (x > 5.6 && z >= -4.8 && z <= 2.8) return "Chalé · Lounge";
       return "Chalé · Lareira";
     }
     if (z <= 15.8) return "Área Externa · Varanda";
@@ -2155,39 +2004,12 @@ export function criarCena(T, mode, getTvStatus) {
     return destinoZonaChale("lareira", nextSlot);
   }
 
-  function destinoDev(spec, idx, counters) {
-    var fn = spec.funcao || "";
-    if (fn === "pensador") {
-      var pi = counters.coord++;
-      return { x: -16.0 + (pi % 2) * 7.5, y: 0, z: -12.3, yaw: Math.PI, state: "think", zona: "Coordenação" };
-    }
-    if (fn === "desenvolvedor" || !fn) {
-      var devBays = [[6.0, -12.0], [14.5, -12.0], [6.0, -4.6], [14.5, -4.6]];
-      var di = counters.dev++;
-      var b = devBays[di % devBays.length];
-      return { x: b[0], y: 0, z: b[1], yaw: Math.PI, state: "work", zona: "Baia Dev " + ((di % devBays.length) + 1) };
-    }
-    if (fn === "testador" || fn === "qa_seguranca") {
-      var qi = counters.qa++;
-      var pts = fn === "testador" ? [[-18.0, 6.6], [-18.0, 11.8]] : [[-8.0, 6.6], [-8.0, 11.8]];
-      var q = pts[qi % pts.length];
-      return { x: q[0], y: 0, z: q[1], yaw: 0, state: "lab", zona: fn === "testador" ? "Lab de Testes" : "Auditoria QA" };
-    }
-    if (fn === "documentador" || fn === "publicador") {
-      var doci = counters.docs++;
-      var dp = fn === "publicador" ? [[16.5, 11.2], [15.5, 7.0]] : [[6.5, 6.4], [6.5, 11.8]];
-      var d = dp[doci % dp.length];
-      return { x: d[0], y: 0, z: d[1], yaw: 0, state: "work", zona: fn === "publicador" ? "Publicação Git/PR" : "Documentação" };
-    }
-    return { x: 6.0, y: 0, z: -11.6, yaw: 0, state: "work", zona: "Baia Geral" };
-  }
-
   return {
     scene, mat, box, cyl, sphere, glow, warmGlow, goldMat,
-    tvMeshes, tvScreenMesh, redrawTv, speakerGlowMat, speakerRings, pulpitSpotMesh,
+    pulpitSpotMesh,
     furniture, rooms, dims, itemNames, addFurniture, applyPalette,
     interactables, doorState, setTimeOfDay, updateEnvironment, describeLocation,
     CHALET_ZONES, destinoZonaChale,
-    gridBounds, blocked, rebuildGrid, route, destinoJuri, destinoDev
+    gridBounds, blocked, rebuildGrid, route, destinoJuri
   };
 }

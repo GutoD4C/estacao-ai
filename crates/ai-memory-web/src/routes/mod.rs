@@ -162,7 +162,6 @@ pub(crate) fn station(state: Arc<WebState>) -> Router {
                     )
                     .route("/estacao/api/consumo", get(crate::estacao::api_consumo))
                     .route("/estacao/api/catalogo", get(crate::estacao::api_catalogo))
-                    .route("/estacao/api/youtube", get(crate::estacao::api_youtube))
                     .route("/estacao/api/estante", get(crate::estacao::api_estante))
                     .route(
                         "/estacao/api/memorias/resumo",

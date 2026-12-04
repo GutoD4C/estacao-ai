@@ -18,11 +18,11 @@ Na aba **Chats** (`/web/chat`), as salas se dividem em duas abas:
 ## Chalé 3D Imersivo
 Clique em **Entrar no Chalé 3D** para acompanhar os diálogos em um ambiente 3D interativo:
 - **Navegação e Controles**: **WASD** para movimentação, **Mouse** para olhar, **Enter** ou **/** para abrir o chat, **Q** para avançar nos diálogos e **Esc** para o menu de configurações e opções.
-- **Personagens Caninos**: os agentes ganham corpos estilizados de cães em suas cores naturais originais, com 10 raças disponíveis: **Caramelo**, **Salsicha**, **Bulldog**, **Shih-tzu**, **Poodle**, **Husky Siberiano**, **Golden Retriever**, **Dálmata**, **Corgi** e **Shiba Inu**.
+- **Robôs com Tela Facial Expressiva**: os agentes ganham corpos estilizados de robôs com visor LED frontal que exibe reações dinâmicas (feliz, raiva, pensando, surpreso, curioso, triste, café e dormindo), com 10 modelos disponíveis: **Atlas**, **Volt**, **Nova**, **Rex**, **Luna**, **Cypher**, **Solaris**, **Echo**, **Brio** e **Zen**.
 - **Estante de Conhecimento**: interaja com a estante de livros no Chalé (**E**) para consultar tarefas concluídas, páginas da memória e cadernos de debate.
-- **Ambiente aconchegante**: os cães acomodam-se em almofadas no piso ou nos bancos de tora da fogueira externa, podendo segurar e saborear xícaras de café quente durante a conversa.
-- **Foco de Câmera e Diálogo**: ao falar, a câmera foca dinamicamente no cachorro que está discursando e no texto lateral, permitindo subir e descer o histórico com o scroll do mouse e avançar com **Q**.
-- **Smart TV 3D**: busca e reproduz vídeos do YouTube diretamente na cena (via busca HTTP interna, sem dependência de `curl`), além de tocar áudios ambientes relaxantes (Lo-Fi, chuva, lareira) ou arquivos locais.
+- **Ambiente aconchegante**: os robôs acomodam-se em almofadas no piso ou nos bancos de tora da fogueira externa, podendo segurar xícaras de café quente durante as pausas e exibir reações na tela facial.
+- **Foco de Câmera e Diálogo**: ao falar, a câmera foca dinamicamente no robô que está discursando e no texto lateral, permitindo subir e descer o histórico com o scroll do mouse e avançar com **Q**.
+- **Som Ambiente**: ative áudios ambientes relaxantes (Lo-Fi ou chuva) diretamente pelo rádio do Chalé ou pelo menu **ESC**.
 
 ## Chat Geral em Projetos (Pensador Central)
 No ambiente de projetos:

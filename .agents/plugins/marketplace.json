@@ -8,9 +8,9 @@
       "name": "estacao-ai",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/akitaonrails/ai-memory.git",
+        "url": "https://github.com/GutoD4C/estacao-ai.git",
         "path": "plugins/codex",
-        "ref": "v1.8.13"
+        "ref": "estacao-1.0.0"
       },
       "policy": {
         "installation": "AVAILABLE",
