@@ -313,7 +313,7 @@ export function criarCena(T, mode) {
   var sun = new T.DirectionalLight(isChalet ? "#fff2d6" : "#fff2d6", isChalet ? 2.3 : 3.15);
   sun.position.set(isChalet ? 28 : -22, isChalet ? 40 : 46, isChalet ? 34 : 26);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, isChalet
     ? { left: -36, right: 36, top: 40, bottom: -28, near: 2, far: 130 }
     : { left: -42, right: 42, top: 42, bottom: -42 });

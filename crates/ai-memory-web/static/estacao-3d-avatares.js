@@ -355,6 +355,31 @@ function createFaceScreenController(T, defaultLedColor, visorBg) {
   return { texture: tex, render: render };
 }
 
+export function disposeObject3D(root) {
+  if (!root || !root.traverse) return;
+  var mats = new Set();
+  var texs = new Set();
+  var geos = new Set();
+  root.traverse(function (obj) {
+    if (obj.geometry && typeof obj.geometry.dispose === "function") {
+      geos.add(obj.geometry);
+    }
+    if (obj.material) {
+      var list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      list.forEach(function (m) {
+        if (!m) return;
+        mats.add(m);
+        ["map", "emissiveMap", "bumpMap", "roughnessMap", "normalMap", "alphaMap"].forEach(function (k) {
+          if (m[k] && typeof m[k].dispose === "function") texs.add(m[k]);
+        });
+      });
+    }
+  });
+  texs.forEach(function (t) { try { t.dispose(); } catch (_) {} });
+  mats.forEach(function (m) { try { m.dispose(); } catch (_) {} });
+  geos.forEach(function (g) { try { g.dispose(); } catch (_) {} });
+}
+
 export function criarAvatares(T, cena, labelsEl, el) {
   var { scene, mat } = cena;
 
@@ -781,7 +806,10 @@ export function criarAvatares(T, cena, labelsEl, el) {
 
     var rig = null;
     function rebuildVisual(nextModel) {
-      if (rig && rig.g) g.remove(rig.g);
+      if (rig && rig.g) {
+        g.remove(rig.g);
+        disposeObject3D(rig.g);
+      }
       curModel = normalizarModeloRobo(nextModel);
       rig = buildRobotRig({ breed: curModel, isAgent: false, funcao: "" });
       g.add(rig.g);
@@ -866,6 +894,7 @@ export function criarAvatares(T, cena, labelsEl, el) {
       },
       destroy: function () {
         scene.remove(g);
+        disposeObject3D(g);
         if (label) label.remove();
       }
     };

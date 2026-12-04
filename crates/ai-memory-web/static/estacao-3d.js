@@ -1,5 +1,5 @@
 import { criarCena, CHALET_ZONES } from "./estacao-3d-cena.js";
-import { criarAvatares, detectarEmocaoTexto, normalizarModeloRobo, REACOES_ROBO } from "./estacao-3d-avatares.js";
+import { criarAvatares, detectarEmocaoTexto, disposeObject3D, normalizarModeloRobo, REACOES_ROBO } from "./estacao-3d-avatares.js";
 import { animarAgentes, posicionarRotulos } from "./estacao-3d-animacoes.js";
 import { criarCamera } from "./estacao-3d-camera.js";
 import { criarClienteNostr, MODELOS_ROBO, RELAY_PADRAO, requisicao } from "./estacao-3d-nostr.js";
@@ -513,7 +513,7 @@ import { criarClienteNostr, MODELOS_ROBO, RELAY_PADRAO, requisicao } from "./est
         errEl.textContent = "A visualização 3D precisa de WebGL ativado.";
         return { sync: function () {}, destroy: function () { musica.stop(); } };
       }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFSoftShadowMap;
       renderer.outputColorSpace = T.SRGBColorSpace;
@@ -1487,6 +1487,7 @@ import { criarClienteNostr, MODELOS_ROBO, RELAY_PADRAO, requisicao } from "./est
         oldMap.forEach(function (ag, id) {
           if (!kept.has(id)) {
             scene.remove(ag.g);
+            disposeObject3D(ag.g);
             ag.label.remove();
             if (ag.emoteEl) ag.emoteEl.remove();
             if (ag.zzzEl) ag.zzzEl.remove();
@@ -1648,6 +1649,7 @@ import { criarClienteNostr, MODELOS_ROBO, RELAY_PADRAO, requisicao } from "./est
         if (rafId) cancelAnimationFrame(rafId);
         cameraCtrl.disconnect();
         operadores.destroyAll();
+        disposeObject3D(scene);
         renderer.dispose();
       }
 

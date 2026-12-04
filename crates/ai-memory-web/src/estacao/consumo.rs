@@ -532,8 +532,32 @@ pub(super) fn janela_json(v: Option<&serde_json::Value>) -> Limite {
     (usado, renova)
 }
 
+/// Lê apenas a cauda de um arquivo texto (até `max_bytes`) para evitar carregar
+/// arquivos `.jsonl` gigantes inteiros na memória RAM.
+fn ler_cauda_arquivo(caminho: &Path, max_bytes: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(caminho).ok()?;
+    let tam = f.metadata().ok()?.len();
+    let inicio = tam.saturating_sub(max_bytes);
+    if inicio > 0 {
+        f.seek(SeekFrom::Start(inicio)).ok()?;
+    }
+    let cap = usize::try_from(tam - inicio).unwrap_or(0);
+    let mut buf = Vec::with_capacity(cap);
+    f.read_to_end(&mut buf).ok()?;
+    let texto = String::from_utf8_lossy(&buf);
+    if inicio > 0 {
+        // Descarta a primeira linha possivelmente cortada ao meio.
+        let pos = texto.find('\n').map(|i| i + 1).unwrap_or(0);
+        Some(texto[pos..].to_owned())
+    } else {
+        Some(texto.into_owned())
+    }
+}
+
 /// Limites (5 h, semanal) do registro mais recente do Codex.
 fn limites_codex() -> Option<(Limite, Limite)> {
+    const MAX_CAUDA_CODEX_BYTES: u64 = 512 * 1024;
     let raiz = codex_home_dir().join("sessions");
     let mut arquivos = Vec::new();
     // sessions/AAAA/MM/DD/*.jsonl: basta olhar os dias mais recentes.
@@ -546,7 +570,7 @@ fn limites_codex() -> Option<(Limite, Limite)> {
     }
     arquivos.sort_by_key(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
     for arquivo in arquivos.iter().rev().take(10) {
-        let Ok(texto) = std::fs::read_to_string(arquivo) else {
+        let Some(texto) = ler_cauda_arquivo(arquivo, MAX_CAUDA_CODEX_BYTES) else {
             continue;
         };
         for linha in texto.lines().rev() {

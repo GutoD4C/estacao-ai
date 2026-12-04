@@ -175,6 +175,7 @@ function atualizarRedeContatos(){
   });
   redeContatos.connect();
   pulso=setInterval(function(){
+    if(document.hidden)return;
     if(redeContatos.status==="offline" || redeContatos.status==="error")redeContatos.connect();
     else if(autores.length)redeContatos.publishPresence({});
   },8000);
@@ -3018,7 +3019,7 @@ function criarOuObterViewTerminal(sessao){
       cursorBlink:true,
       fontSize:TERMS.fontSize,
       fontFamily:'"Management Mono", ui-monospace, "Cascadia Code", "JetBrains Mono", monospace',
-      scrollback:5000,
+      scrollback:1500,
       allowProposedApi:true,
       theme:{
         background:"#07090f",
