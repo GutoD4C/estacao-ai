@@ -1,16 +1,21 @@
 ---
 tags: [estacao-ai, instalacao]
-data-base: 26/11/2026
+data-base: 04/12/2026
 ---
 # Instalação e operação
 
 ## Uso do dia a dia
-A Estação-ai (versão **1.8.12**) roda localmente em `http://127.0.0.1:49374/web/chat` e usa **Nostr** para autenticação, presença e compartilhamento seguro de salas e projetos.
+A Estação-ai (versão **1.0.0**) roda localmente em `http://127.0.0.1:49374/web/chat` e usa **Nostr** para autenticação, presença e compartilhamento seguro de salas e projetos.
 
 1. **Instale** usando o instalador nativo (`.exe` para Windows 10/11 x64 ou `.deb` para Debian/Ubuntu amd64) ou compile a partir do código.
-2. **Abra** pelo atalho **Estação-ai** (que executa `estacao-ai app`). O atalho abre a janela desktop dedicada da aplicação (atualmente em janela de aplicação sem barras de navegador, com migração em andamento para versão desktop própria e independente sem uso do Tauri v2).
+2. **Abra** pelo atalho **Estação-ai** (que executa `estacao-ai app`). O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (Chrome, Edge, Firefox — sem janela isolada de aplicativo e sem interferir nas outras abas).
 3. **Entre com Nostr** na tela inicial: por chave privada direta (`nsec` ou hex de 64 caracteres), **QR Code (NIP-46)** no celular ou extensão de navegador **NIP-07**. A sessão é lembrada por **30 dias**.
 4. Siga [[Tutorial completo]] → [[Agentes]] → [[Projetos e tarefas]] → [[Chats e orquestração]] → [[Consumo e limites]].
+
+## Atualização automática e desinstalação limpa
+- **Atualização pelo painel**: sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, um aviso aparece no topo da interface com o botão **Atualizar agora**. Ao confirmar, o aplicativo baixa o pacote oficial do GitHub, valida o `SHA256SUMS.txt`, aplica a atualização e reinicia automaticamente. Pelo terminal, também é possível usar `estacao-ai upgrade`.
+- **Remoção de cópias antigas e migração de hooks**: os instaladores `.deb` e Windows removem automaticamente binários sombra antigos (sem tocar nos dados do usuário) e migram referências de hooks/MCP para o caminho instalado.
+- **Desinstalação limpa**: ao desinstalar o pacote `.deb` ou pelo desinstalador do Windows, `estacao-ai uninstall --apply --yes` remove hooks, MCP, skills e o serviço de usuário sem deixar hooks órfãos, preservando seus dados e memórias.
 
 ### Controle do serviço (Linux / systemd)
 | Ação | Comando |

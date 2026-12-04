@@ -1,18 +1,18 @@
 # Tutorial da Estação I.A
 
-Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.8.12**.
+Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.0.0**.
 
 ## 1. Instalação e execução
 
-**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/estacao-ai_1.8.12_amd64.deb)
+**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/estacao-ai_1.0.0_amd64.deb)
 
 ```sh
-sudo apt install ./estacao-ai_1.8.12_amd64.deb
+sudo apt install ./estacao-ai_1.0.0_amd64.deb
 ```
 
-**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.8.12/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
+**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.0/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
 
-O instalador cria o atalho executando `estacao-ai app`. Ele inicia o serviço local em loopback (`127.0.0.1:49374`, usado apenas pela aplicação desktop, MCP e hooks locais) e abre a **janela desktop dedicada da Estação I.A** (atualmente em janela isolada de aplicação, com migração em andamento para uma versão desktop nativa e independente sem uso do Tauri v2). Você também pode acessar diretamente via navegador em [http://127.0.0.1:49374/web/chat](http://127.0.0.1:49374/web/chat).
+O instalador cria o atalho executando `estacao-ai app`. Ele inicia o serviço local em loopback (`127.0.0.1:49374`, usado apenas pelo painel web, MCP e hooks locais) e abre a **Estação I.A em uma guia normal do seu navegador padrão** (Google Chrome, Edge ou Firefox, sem janela isolada). Você também pode acessar diretamente em [http://127.0.0.1:49374/web/chat](http://127.0.0.1:49374/web/chat). Quando houver uma nova release no GitHub, o topo do painel exibe o botão **Atualizar agora** com verificação `SHA256SUMS.txt`.
 
 > **Compilando pelo código no Windows:** na pasta do repositório, rode `.\iniciar.ps1` (ou `.\iniciar.ps1 -Recompilar` após alterar o código). O script preserva a autenticação do servidor quando configurada e avisa quando o código-fonte for mais recente que o binário compilado.
 
@@ -42,9 +42,9 @@ Instale e autentique no computador as ferramentas que pretende utilizar, como Co
 
 ![Modelos da aba Chat e papéis da equipe](../images/modelo-001/modelos.png)
 
-A Estação divide as equipes em dois grupos:
-- **Chat**: agentes voltados para reflexão, debates, mediação e diálogos do dia a dia.
-- **Projetos**: agentes especializados em desenvolvimento de software, liderados pelo **Pensador** (coordenador), além de Desenvolvedor, Testador, QA/Segurança, Documentador e Publicador.
+A Estação mantém cadastros e seletores independentes para dois grupos isolados (impedindo envio cruzado entre eles):
+- **Agentes de Chat**: voltados para reflexão, debates, mediação e diálogos em 2D ou no Chalé 3D, sem permissões de edição em repositórios.
+- **LLMs CLI diretas e equipe de Projetos**: voltados para desenvolvimento de software em repositórios reais, tanto em **Modo Agentes** (Pensador + Desenvolvedor, Testador, QA/Segurança, Documentador e Publicador) quanto em **Modo LLMs CLI direto**.
 
 ## 4. Chats e Chalé 3D
 
@@ -83,20 +83,22 @@ A aba **Projetos** é totalmente focada em desenvolvimento e produtividade de c�
 
 ![Ambiente de Projetos com chat do Pensador, painel lateral TAREFAS e terminais](../images/modelo-001/projeto.png)
 
-### Dinâmica do Pensador como Coordenador Central
-- **Voz única no chat principal**: apenas o **Pensador** fala diretamente no chat geral do projeto. Ele analisa os requisitos fornecidos pelo usuário, planeja a arquitetura e distribui tarefas para os outros especialistas da equipe.
-- **Painel lateral TAREFAS**: exibe em tempo real as tarefas delegadas e seus estados (*pendente*, *executando*, *concluída*), além dos registros e saídas de cada execução. A interface remove redundâncias desnecessárias para manter foco total no progresso do projeto.
+### Modo Agentes e Modo LLMs CLI direto
+No topo de cada projeto, alterne livremente entre dois modos de operação:
+- **Modo Agentes (Pensador como Coordenador Central)**: apenas o **Pensador** fala diretamente no chat geral do projeto, planeja a arquitetura e distribui tarefas para os especialistas no painel lateral **TAREFAS** (*pendente*, *executando*, *concluída*), com logs completos de cada execução.
+- **Modo LLMs CLI direto**: converse diretamente com Codex, Claude Code, Gemini, Antigravity, OpenCode ou Ollama na pasta do projeto sem fracionar em papéis ou tarefas, escolhendo a LLM ativa pela barra superior ou via `@Nome`.
 
-### Multi-Terminal Integrado
-- **Múltiplos terminais em abas**: crie e gerencie várias sessões independentes com o botão `+ Terminal`.
-- **Histórico e diretório persistentes**: cada terminal preserva seu próprio diretório de trabalho (`cwd`) e histórico de comandos executados, com suporte a comandos simples como `cd pasta` e comandos compostos (`cd pasta && cargo test`).
-- **Divisão de tela (`⊞ Dividir`)**: divida o terminal verticalmente para acompanhar logs de compilação ou servidores em execução lado a lado enquanto executa novos comandos.
+### Multi-Terminal PTY Integrado (aba Terminal do projeto)
+O Multi-Terminal fica concentrado na aba **Terminal** de cada projeto (a rota antiga `/terminal` redireciona para **Projetos**):
+- **PTY real interativo (`portable-pty` + `xterm.js`)**: até **16 sessões interativas simultâneas**, `scrollback` de 256 KiB e redimensionamento automático.
+- **Layouts 1x, 2x e 4x**: alterne entre terminal único (`1x`), dois terminais lado a lado (`2x`) ou grade com até quatro terminais simultâneos (`4x`).
+- **Controle completo por aba**: diretório de trabalho (`cwd`) independente já na pasta do projeto, renomeação, `Ctrl+C` e zoom de fonte.
 
-### Memória e Contexto de Longo Prazo
+### Memória, Exportação JSON e Grafo de Conhecimento
 Os agentes utilizam o sistema de memória persistente da Estação:
-- Páginas Markdown de documentação e decisões arquiteturais.
-- Sessões históricas com busca vetorial e semântica.
-- Grafo de conhecimento indexado para recuperar regras e aprendizados entre diferentes sessões.
+- Páginas Markdown e decisões arquiteturais indexadas em SQLite com busca híbrida, além de vínculo automático na pasta do projeto e promoção de regras (`REGRA_PROJETO:` → `_rules/<slug>.md`).
+- Seção **Memórias dos Projetos** para verificar páginas, exportar/importar em arquivo `.json` portátil (Mesclar ou Substituir) e excluir escopos individualmente.
+- **Grafo de Conhecimento** com hierarquia completa (`LLMs → Agentes → Projetos & Memórias → Regras/Decisões/Gotchas → Sessões`).
 
 ## 6. Diagnóstico e Resolução de Problemas
 
@@ -104,8 +106,8 @@ Os agentes utilizam o sistema de memória persistente da Estação:
 | --- | --- | --- |
 | O painel não abre de imediato | O serviço local ainda está subindo no primeiro boot | Aguarde alguns segundos e recarregue a página `127.0.0.1:49374`. |
 | Erro de conexão com relay Nostr | Relay temporariamente inacessível | Verifique sua conexão de internet; a Estação reconecta automaticamente em relays redundantes. |
-| O agente falha ao executar | CLI ausente ou não autenticada no sistema operacional | Execute `estacao-ai doctor` ou teste a ferramenta diretamente no terminal (`claude --version`, `codex --version`). |
+| O agente falha ao executar | CLI ausente ou não autenticada no sistema operacional | Execute `estacao-ai doctor` ou teste a ferramenta diretamente na aba **Terminal** do projeto (`claude --version`, `codex --version`). |
 | O QR Code NIP-46 expirou | Limite de tempo de segurança (2 minutos) atingido | Clique em gerar novo QR Code e aprove a autorização no aplicativo do celular. |
-| O terminal fecha ou rejeita comandos interativos | Comandos com prompt interativo (como `sudo` ou editores `vim`/`nano`) | Execute comandos interativos no terminal nativo do seu sistema operacional. |
+| Precisa atualizar para a última versão | Nova release disponível no GitHub | Clique em **Atualizar agora** na barra superior do painel ou execute `estacao-ai upgrade`. |
 
-Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.8.12](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.8.12).
+Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.0.0](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.0).

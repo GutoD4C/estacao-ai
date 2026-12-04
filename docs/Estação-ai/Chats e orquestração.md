@@ -1,10 +1,13 @@
 ---
 tags: [estacao-ai, chat, orquestracao]
-data-base: 24/11/2026
+data-base: 04/12/2026
 ---
 # Chats e orquestração
 
-A Estação-ai **executa de fato** as CLIs dos agentes locais (como Codex, Claude Code, Gemini CLI e Ollama). Cada mensagem ou tarefa dispara a execução real do agente com o contexto apropriado.
+A Estação-ai **executa de fato** as CLIs locais configuradas (como Codex, Claude Code, Gemini CLI, Antigravity, OpenCode e Ollama). Cada mensagem dispara a execução real do agente com o contexto apropriado.
+
+> [!note] Isolamento entre Chat e Projetos
+> Salas de **Chat** utilizam exclusivamente **Agentes de Chat** (sem permissões de edição em repositórios), enquanto **Projetos** utilizam **LLMs CLI diretas** e agentes de Projetos, impedindo envio cruzado entre os dois grupos.
 
 ## Salas Pessoais e Compartilhadas (Nostr)
 Na aba **Chats** (`/web/chat`), as salas se dividem em duas abas:
@@ -24,19 +27,15 @@ Clique em **Entrar no Chalé 3D** para acompanhar os diálogos em um ambiente 3D
 - **Foco de Câmera e Diálogo**: ao falar, a câmera foca dinamicamente no robô que está discursando e no texto lateral, permitindo subir e descer o histórico com o scroll do mouse e avançar com **Q**.
 - **Som Ambiente**: ative áudios ambientes relaxantes (Lo-Fi ou chuva) diretamente pelo rádio do Chalé ou pelo menu **ESC**.
 
-## Chat Geral em Projetos (Pensador Central)
-No ambiente de projetos:
-- **Apenas o Pensador fala no chat principal**: ele é o coordenador geral que recebe as metas do usuário, elabora a estratégia e delega etapas com instruções claras para a equipe de especialistas.
-- O agente delegado executa na pasta do projeto e devolve a entrega ao Pensador, que avalia, solicita correções ou aprova a entrega, atualizando o painel de **TAREFAS**.
+## Chat em Projetos (Modo Agentes e Modo LLMs CLI direto)
+No ambiente de projetos (`/web/projetos/<id>`), você pode alternar entre:
+- **Modo Agentes**: apenas o **Pensador** fala no chat principal, elabora a estratégia e delega etapas para a equipe de especialistas no painel de **TAREFAS**.
+- **Modo LLMs CLI direto**: conversa direta com as LLMs CLI selecionadas na pasta do projeto, sem fracionar em papéis ou tarefas.
+
+Para o **Multi-Terminal PTY** (concentrado na aba **Terminal** de cada projeto), veja [[Projetos e tarefas#Multi-Terminal PTY integrado]].
 
 ## Debate e Pontuação do Mediador
 Botão **🗣 Debate** (ou `debate: <tema>`) no chat geral: escolha o tema, os participantes (de preferência papéis de Chat como Cético, Otimista e Mediador) e de 1 a 5 rodadas. Cada participante fala na sua vez, respondendo ao argumento anterior. Quando há um **Mediador** na sala, ele avalia *Clareza*, *Fundamentação* e *Colaboração* (**⚖️ Pontuar**).
-
-## Multi-Terminal Integrado
-- Múltiplas abas independentes de terminal (`+ Terminal`) com histórico individual de comandos e persistência do diretório atual de trabalho (`cwd`).
-- Suporte a comandos simples e encadeados (`cd pasta && cargo test`).
-- Botão `⊞ Dividir` para exibição em tela dividida lado a lado.
-- Comandos com interação de teclado contínua ou prompts que exigem senha administrativa devem ser executados no terminal nativo do sistema operacional.
 
 ## Memória e Contexto
 1. Papel e especialidade de cada agente da equipe.
