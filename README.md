@@ -77,7 +77,7 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 ![Painel de Modelos de IA com detecção de CLIs e equipes separadas](docs/images/modelo-001/modelos.png)
 
-**Para que serve:** centraliza as ferramentas de IA já instaladas no computador sem precisar configurar chaves de API duplicadas manualmente e permite montar equipes distintas para **Projetos** (trabalho em código/arquivos) e **Chat** (conversas e debates).
+**Para que serve:** centraliza as ferramentas de IA já instaladas no computador sem precisar configurar chaves de API duplicadas manualmente e mantém cadastros e seletores independentes para **LLMs CLI diretas (Projetos)** e **Agentes de Chat (Chats)**, impedindo envio cruzado entre os dois grupos. No **Grafo de Conhecimento** e em toda a interface, **LLMs** aparecem separadas acima dos **Agentes**.
 
 **Como utilizar:**
 
@@ -104,17 +104,19 @@ O arquivo de memória leva o conhecimento consolidado: texto completo, regras, d
 
 ---
 
-### 4. Projetos 2D, Pensador, Tarefas e Multi-Terminal
+### 4. Projetos 2D, Modo LLMs CLI direto, Pensador, Tarefas e Multi-Terminal
 
 ![Workspace de projeto com equipe, chat do Pensador e quadro de tarefas](docs/images/modelo-001/projeto.png)
 
-**Para que serve:** workspace 2D focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto.
+**Para que serve:** workspace 2D focado em produtividade para desenvolvimento de software e execução coordenada de tarefas na pasta real do projeto, com memória automática vinculada ao repositório e promoção de regras (`REGRA_PROJETO:` → `_rules/<slug>.md`) no Grafo de Conhecimento.
 
 **Como utilizar:**
 
-1. Em **Projetos**, clique em **+ Novo projeto** (ou ative uma memória existente), defina a **pasta local** do projeto, vincule a **memória** e selecione até **10 agentes** pessoais.
-2. No workspace do projeto, o **Pensador** coordena a conversa principal, analisa o objetivo e delega tarefas no painel lateral **TAREFAS** (*pendente*, *executando*, *concluída*) para especialistas como Desenvolvedor, Arquiteto, Designer UI/UX, Testador, QA/Segurança, DevOps, Analista de Dados, Revisor de Código, Produto, Documentador e Publicador.
-3. Use o **Multi-Terminal** na parte inferior para abrir várias abas (`+ Terminal`), manter diretório de trabalho (`cwd`) independente por aba com suporte a `cd` simples/composto e ativar **`⊞ Dividir`** para trabalhar com dois terminais lado a lado.
+1. Em **Projetos**, clique em **+ Novo projeto** (ou ative uma memória existente), defina a **pasta local** do projeto, vincule a **memória** e selecione até **10 agentes** pessoais ou LLMs CLI diretas.
+2. Alterne livremente entre dois modos no topo do projeto:
+   - **Modo Agentes:** o **Pensador** coordena a conversa principal, analisa o objetivo e delega tarefas no painel lateral **TAREFAS** (*pendente*, *executando*, *concluída*) para especialistas como Desenvolvedor, Arquiteto, Designer UI/UX, Testador, QA/Segurança, DevOps, Analista de Dados, Revisor de Código, Produto, Documentador e Publicador.
+   - **Modo LLMs CLI direto:** converse diretamente com Codex, Claude Code, Gemini, Antigravity, OpenCode ou Ollama na pasta do projeto sem fracionar em papéis/tarefas, selecionando a LLM ativa na barra superior do chat ou via `@Nome`.
+3. Use o **Multi-Terminal PTY real** concentrado na aba **Terminal** de cada projeto (`portable-pty` + `xterm.js`), com até **16 sessões interativas simultâneas**, layouts **1x**, **2x** (dividido) e **4x** (grade), diretório de trabalho (`cwd`) independente por aba, renomeação, `Ctrl+C` e zoom de fonte. A antiga rota `/terminal` redireciona automaticamente para **Projetos**.
 4. Clique em **◈ Contexto global** na tela de Projetos para definir instruções compartilhadas com todos os projetos e chats.
 
 ---

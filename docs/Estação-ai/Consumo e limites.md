@@ -1,11 +1,11 @@
 ---
 tags: [estacao-ai, consumo]
-data-base: 16/11/2026
+data-base: 04/12/2026
 ---
 # Consumo e limites
 
-A aba **Consumo e uso** mostra, por modelo de IA cadastrado (e também uma tabela com todos os modelos detectados pelos hooks):
-- percentual **livre e usado** nas janelas de **5 horas** e **semanal**, com a data de renovação;
+A aba **Consumo e uso** (`/web/consumo`) exibe **LLMs CLI diretas** separadas acima dos **Agentes** especializados (além de uma tabela consolidada com todos os modelos detectados pelos hooks), mostrando:
+- percentual **livre e usado** nas janelas de **5 horas** e **semanal**, com a data de renovação e barras de progresso;
 - **tokens medidos por modelo** em cada janela (entrada nova + saída e cache), além do total do fornecedor quando diferente;
 - quantas execuções a Estação fez e quanto tempo levaram.
 

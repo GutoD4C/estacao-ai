@@ -20,12 +20,14 @@ Os seguintes módulos e componentes centrais do repositório têm como base o tr
 
 ### O que foi adicionado na Estação I.A
 
-Sobre essa base, a **Estação I.A** adiciona a camada visual e de orquestração multi-agentes (em `crates/ai-memory-web/src/estacao/` e ativos associados):
+Sobre essa base, a **Estação I.A** adiciona a camada visual (**Obsidian Glass**) e de orquestração multi-agentes (em `crates/ai-memory-web/src/estacao/` e ativos associados):
 
-- Salas de **Chat 2D** e **Chalé 3D** com personagens caninos, debates estruturados, avaliação do Mediador e **Estante de Conhecimento**.
-- **Projetos 2D** com coordenação pelo **Pensador**, painel dinâmico de **TAREFAS** e **Multi-Terminal** integrado.
+- Salas de **Chat 2D** e **Chalé 3D** com personagens caninos, debates estruturados, avaliação do Mediador, Smart TV 3D e **Estante de Conhecimento**.
+- **Projetos 2D** com alternância entre **Modo Agentes** (Pensador + painel de **TAREFAS**) e **Modo LLMs CLI direto**, além de **Multi-Terminal PTY real** (`portable-pty` + `xterm.js`, layouts 1x/2x/4x) na aba **Terminal** de cada projeto.
+- Separação completa entre **LLMs CLI diretas (Projetos)** e **Agentes de Chat**, refletida na interface, no consumo e na hierarquia do **Grafo de Conhecimento**.
+- Gestão portátil de **Memórias dos Projetos** (verificar, exportar/importar JSON e excluir), memória automática por pasta e promoção de regras no Grafo.
 - Autenticação, presença e compartilhamento de salas via **Nostr** (`npub`/`nsec`/NIP-46/NIP-07).
-- Detecção automática de CLIs de IA, catálogo de papéis, consumo e empacotamento desktop.
+- Detecção automática de CLIs de IA, catálogo de papéis, consumo, empacotamento nativo (`.exe`/`.deb`) e atualização automática pelo GitHub.
 
 ---
 
