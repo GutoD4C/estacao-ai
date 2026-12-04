@@ -1,15 +1,15 @@
 # 🚂 Estação I.A — Versão 1.0.0 (Lançamento Oficial)
 
-> **Chegou a Estação I.A 1.0.0!**
+> **Bem-vindo à Estação I.A 1.0.0!**
 >
-> Depois de uma intensa fase de desenvolvimento, a **Estação I.A** chega oficialmente à versão **1.0.0** — sua estação local completa para orquestrar agentes de inteligência artificial, debater ideias e entregar código real sem perder o contexto entre sessões.
+> A **Estação I.A** chega oficialmente à sua primeira versão pública: uma estação local completa para orquestrar agentes de inteligência artificial, debater ideias e entregar código real sem perder o contexto entre sessões.
 >
-> **O que chega no lançamento 1.0.0:**
-> - **Nova identidade de trem:** o ícone da Estação I.A agora é um trem chegando à estação — no navegador, na bandeja do sistema e nos instaladores.
-> - **Robôs com tela facial expressiva no Chalé 3D (Chats):** 10 modelos de robôs (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) com visor LED no rosto que reage em tempo real (feliz, raiva, pensando, surpreso, curioso, triste e dormindo), além de reações manuais sincronizadas via Nostr.
-> - **Chalé 3D focado em conversa e memória:** removemos a Smart TV / YouTube para deixar o Chalé mais leve, limpo e acolhedor, mantendo a Estante de Conhecimento e o som ambiente.
-> - **Projetos focados em desenvolvimento:** a aba **Projetos** concentra o Pensador, quadro de tarefas, equipe especialista, Multi-Terminal PTY integrado e memória persistente, sem peso desnecessário.
-> - **Uso de RAM otimizado:** captura limitada de saída de CLIs, leitura de cauda em arquivos `.jsonl`, buffers PTY enxutos e descarte completo de recursos WebGL/3D para evitar picos de memória.
+> **O que você encontra na Estação I.A 1.0.0:**
+> - **Identidade própria de estação:** painel web local rápido, organizado e pronto para uso diário no navegador.
+> - **Chats 2D e Chalé 3D com robôs expressivos:** 10 modelos de robôs (*Atlas*, *Volt*, *Nova*, *Rex*, *Luna*, *Cypher*, *Solaris*, *Echo*, *Brio* e *Zen*) com tela LED no rosto exibindo reações em tempo real (feliz, raiva, pensando, surpreso, curioso, triste e dormindo), Estante de Conhecimento 3D e som ambiente.
+> - **Projetos completos de desenvolvimento:** Pensador como coordenador, quadro de tarefas em tempo real, equipe especialista e Multi-Terminal PTY integrado diretamente na aba de cada projeto.
+> - **Memória persistente e Grafo de Conhecimento:** base por repositório em Markdown + SQLite com busca híbrida, inspeção completa e exportação/importação portátil em JSON.
+> - **Colaboração via Nostr e leveza:** salas compartilhadas com login por QR Code (NIP-46) ou NIP-07, painel de consumo local e uso otimizado de RAM.
 
 > **Crédito ao projeto original**
 >
@@ -23,7 +23,7 @@ A Estação I.A reúne suas ferramentas de inteligência artificial em um **pain
 
 ## Instalação e abertura
 
-Na versão 1.0.0, o multi-terminal fica na aba **Terminal** de cada projeto. A antiga rota `/terminal` redireciona para **Projetos**. LLMs CLI diretas e agentes de Chat são selecionados separadamente: agentes de Chat participam das conversas, enquanto as LLMs diretas executam tarefas dos projetos.
+O multi-terminal fica integrado na aba **Terminal** de cada projeto. LLMs CLI diretas e agentes de Chat são configurados separadamente: agentes de Chat participam das conversas e debates, enquanto as LLMs diretas executam tarefas nos projetos.
 
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
@@ -33,8 +33,6 @@ Na versão 1.0.0, o multi-terminal fica na aba **Terminal** de cada projeto. A a
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 
 ### Atualização automática pelo GitHub
-
-As edições de desenvolvimento antes deste lançamento passam a ser identificadas como 0.x no histórico. Quem instalou uma edição antiga numerada como 1.x deve instalar a 1.0.0 pelos links acima para entrar na sequência oficial de atualizações. Os dados locais são preservados pelo instalador.
 
 Sempre que uma nova release é publicada em `GutoD4C/estacao-ai`, a Estação I.A exibe um aviso no topo da janela com o botão **Atualizar agora**. Ao confirmar, o aplicativo baixa o pacote oficial direto do GitHub, verifica o `SHA256SUMS.txt`, aplica a atualização e reinicia automaticamente. Também é possível atualizar pelo terminal com `estacao-ai upgrade`.
 
