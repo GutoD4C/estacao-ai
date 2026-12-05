@@ -318,7 +318,10 @@ fn try_restart_linux_user_service(exe_path: &Path) -> bool {
         let stdout = String::from_utf8_lossy(&out.stdout);
         let curr_canon = std::fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
         stdout.split_whitespace().any(|tok| {
-            let candidate = tok.strip_prefix("path=").unwrap_or(tok).trim_end_matches(';');
+            let candidate = tok
+                .strip_prefix("path=")
+                .unwrap_or(tok)
+                .trim_end_matches(';');
             let path = Path::new(candidate);
             path.is_absolute()
                 && std::fs::canonicalize(path)
@@ -355,10 +358,9 @@ async fn restart_or_stop_stale_local_server(
     exe_path: &Path,
     data_dir: &Path,
 ) -> bool {
-    let current_version = env!("CARGO_PKG_VERSION");
-
     #[cfg(target_os = "linux")]
     {
+        let current_version = env!("CARGO_PKG_VERSION");
         if try_restart_linux_user_service(exe_path) {
             for _ in 0..24 {
                 tokio::time::sleep(Duration::from_millis(250)).await;
@@ -384,7 +386,7 @@ async fn restart_or_stop_stale_local_server(
 
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = (exe_path, data_dir, current_version);
+        let _ = (exe_path, data_dir);
     }
 
     for _ in 0..16 {
