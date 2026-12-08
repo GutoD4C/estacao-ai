@@ -823,7 +823,7 @@ impl GitAdapter {
         if walk.push_head().is_err() {
             return Ok(Vec::new());
         }
-        let mut out = Vec::with_capacity(limit.min(100));
+        let mut out = Vec::new();
         for oid in walk.take(limit) {
             let oid = oid.map_err(map_git_err)?;
             let commit = repo.find_commit(oid).map_err(map_git_err)?;

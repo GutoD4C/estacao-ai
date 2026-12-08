@@ -5409,7 +5409,7 @@ async fn handle_repair_session_times(
     // Parsed locally (not via the writer) so a single malformed id fails the
     // whole request before anything is validated against the scope, same as
     // `purge-session`'s UUID check.
-    let mut candidates = Vec::with_capacity(req.sessions.len());
+    let mut candidates = Vec::with_capacity(req.sessions.len().min(4_096));
     let mut malformed = Vec::new();
     for item in &req.sessions {
         match item.session_id.trim().parse::<SessionId>() {

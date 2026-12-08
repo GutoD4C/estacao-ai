@@ -1993,7 +1993,13 @@ fn validar_lote_importacao(
                 "O modo Substituir não é permitido em default/_global; use Mesclar.".into(),
             );
         }
-        let mut paginas = Vec::with_capacity(item.paginas.len());
+        const MAX_PAGINAS_IMPORTACAO: usize = 2_000;
+        if item.paginas.len() > MAX_PAGINAS_IMPORTACAO {
+            return Err(format!(
+                "O projeto {escopo} excede o limite de {MAX_PAGINAS_IMPORTACAO} páginas por importação."
+            ));
+        }
+        let mut paginas = Vec::with_capacity(item.paginas.len().min(MAX_PAGINAS_IMPORTACAO));
         for pg in item.paginas {
             let path = PagePath::new(pg.path.trim())
                 .map_err(|e| format!("Caminho inválido em {escopo} ({}): {e}", pg.path))?;

@@ -16,15 +16,28 @@
   function safeHref(raw) {
     if (typeof raw !== "string") return "#";
     const trimmed = raw.trim();
-    if (!trimmed || trimmed === "#") return "#";
+    if (!trimmed || trimmed === "#" || trimmed.startsWith("//")) return "#";
     try {
-      const url = new URL(trimmed, document.baseURI);
+      const url = new URL(trimmed, window.location.origin);
       if (url.origin === window.location.origin && (url.protocol === "http:" || url.protocol === "https:")) {
         const rel = url.pathname + url.search + url.hash;
-        return rel.startsWith("/") ? rel : "#";
+        return rel.startsWith("/") && !rel.startsWith("//") ? rel : "#";
       }
     } catch (_) {}
     return "#";
+  }
+
+  function navigateSafeSameOrigin(raw) {
+    const safe = safeHref(raw);
+    if (safe === "#") return;
+    const dest = new URL(safe, window.location.origin);
+    if (
+      dest.origin === window.location.origin &&
+      (dest.protocol === "http:" || dest.protocol === "https:") &&
+      dest.pathname.startsWith("/")
+    ) {
+      window.location.assign(dest.href);
+    }
   }
 
   const rawNodes = Array.from(svg.querySelectorAll("g[data-idx]")).map((g, pos) => {
@@ -819,9 +832,8 @@
   canvas.addEventListener("dblclick", (ev) => {
     const rect = canvas.getBoundingClientRect();
     const hit = findNodeAtScreen(ev.clientX - rect.left, ev.clientY - rect.top);
-    const target = hit ? safeHref(hit.href) : "#";
-    if (target !== "#") {
-      window.location.assign(target);
+    if (hit) {
+      navigateSafeSameOrigin(hit.href);
     }
   });
 
@@ -883,9 +895,7 @@
     const safeUrl = safeHref(node.href);
     openLink.disabled = safeUrl === "#";
     openLink.addEventListener("click", () => {
-      if (safeUrl.startsWith("/")) {
-        window.location.assign(safeUrl);
-      }
+      navigateSafeSameOrigin(node.href);
     });
 
     let focusGroupBtn = null;

@@ -8,23 +8,18 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
-## [1.0.5] — 2026-12-08
-
 ### Added
 
-- Adicionada Política de Segurança ([`SECURITY.md`](SECURITY.md)) e barra de links rápidos padronizada no cabeçalho do [`README.md`](README.md), alinhando o repositório ao padrão documental adotado nos projetos de Gustavo Ribeiro.
-
-## [1.0.4] — 2026-12-08
-
-### Changed
-
-- Adicionado o ícone oficial da **Estação I.A** (`docs/logo.png`) no cabeçalho do [`README.md`](README.md).
-
-## [1.0.3] — 2026-12-08
+- Adicionada Política de Segurança ([`SECURITY.md`](SECURITY.md)) e cabeçalho padronizado com ícone oficial (`docs/logo.png`) e barra de links rápidos no [`README.md`](README.md).
 
 ### Changed
 
 - Atualizados [`LICENSE`](LICENSE), [`plugins/codex/LICENSE`](plugins/codex/LICENSE), [`plugins/claude-code/LICENSE`](plugins/claude-code/LICENSE), [`NOTICE`](NOTICE), [`Cargo.toml`](Cargo.toml), [`README.md`](README.md) e [`docs/Estação-ai/Créditos e Licença.md`](docs/Estação-ai/Créditos%20e%20Licença.md) para preservar a licença MIT original de **Fabio Akita** (`Copyright (c) 2026 Fabio Akita`) em conjunto com os direitos autorais de **Gustavo Ribeiro** (`Copyright (c) 2026 Gustavo Ribeiro`).
+
+### Security
+
+- Reforçada validação de navegação same-origin em `crates/ai-memory-web/static/estacao-grafo.js` (bloqueio de URLs protocol-relative `//` e validação explícita antes de `window.location.assign`).
+- Limitadas pré-alocações derivadas de entrada do usuário em `crates/ai-memory-web/src/estacao/memoria.rs` (`MAX_PAGINAS_IMPORTACAO = 2000`), `crates/ai-memory-mcp/src/admin.rs`, `crates/ai-memory-core/src/page.rs` e `crates/ai-memory-wiki/src/git.rs`.
 
 ## [1.0.2] — 2026-12-04
 

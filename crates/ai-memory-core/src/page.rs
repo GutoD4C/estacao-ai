@@ -373,7 +373,7 @@ impl PageWriteMetadata {
         if self.source_files.len() > MAX_PAGE_SOURCES {
             return Err(invalid("source_files"));
         }
-        let mut sources = Vec::with_capacity(self.source_files.len());
+        let mut sources = Vec::with_capacity(self.source_files.len().min(MAX_PAGE_SOURCES));
         for source in self.source_files {
             let path = source.path.trim();
             let commit = source.commit.trim().to_ascii_lowercase();

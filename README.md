@@ -2,14 +2,14 @@
   <img src="docs/logo.png" alt="Ícone da Estação I.A" width="128" />
 </p>
 
-<h1 align="center">Estação I.A — Versão 1.0.5 (Lançamento Oficial)</h1>
+<h1 align="center">Estação I.A — Versão 1.0.2 (Lançamento Oficial)</h1>
 
 <p align="center">
   <strong>Central local multi-agentes em visual Obsidian Glass com Chats 2D, Chalé 3D, Multi-Terminal PTY, Memória Persistente (SQLite + Markdown) e colaboração via Nostr.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.5"><strong>Versão 1.0.5</strong></a> ·
+  <a href="https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.2"><strong>Versão 1.0.2</strong></a> ·
   <a href="LICENSE"><strong>Licença MIT</strong></a> ·
   <a href="SECURITY.md"><strong>Política de Segurança</strong></a> ·
   <a href="docs/Estação-ai/Visão%20geral.md"><strong>Documentação</strong></a> ·
@@ -33,7 +33,7 @@
 
 A Estação I.A reúne suas ferramentas de inteligência artificial em um **painel web local que abre em uma guia normal do seu navegador** (Google Chrome, Edge, Firefox) rodando diretamente com as CLIs instaladas no seu computador (como **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **OpenCode**, **Pi**, **Ollama** e agentes customizados).
 
-**Release mais recente · 1.0.5**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.5/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.5/estacao-ai_1.0.5_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.5)
+**Release mais recente · 1.0.2**  [Baixar para Windows (.exe)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/Estacao-ai-Setup-win10-11-x64.exe)  ·  [Baixar para Debian/Ubuntu (.deb)](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/estacao-ai_1.0.2_amd64.deb)  ·  [Notas e arquivos da release](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.2)
 
 ![Agentes reunidos no Chalé 3D da Estação I.A](docs/images/modelo-001/chale.png)
 
@@ -43,8 +43,8 @@ O multi-terminal fica integrado na aba **Terminal** de cada projeto. LLMs CLI di
 
 | Sistema | Instalação | Como abrir |
 | --- | --- | --- |
-| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.0.5](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.5/estacao-ai_1.0.5_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.0.5_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
-| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.0.5](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.5/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.5/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
+| Debian, Ubuntu ou derivados, amd64 | Abra o [pacote .deb 1.0.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/estacao-ai_1.0.2_amd64.deb) no instalador de aplicativos ou execute `sudo apt install ./estacao-ai_1.0.2_amd64.deb` na pasta do download. | Use o atalho **Estação-ai** na área de trabalho ou procure no menu. |
+| Windows 10 ou 11, x64 | Baixe e execute o [instalador Windows (.exe) 1.0.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/Estacao-ai-Setup-win10-11-x64.exe) (não precisa compilar nem abrir terminal; também há o [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/Estacao-ai-win10-11-x64.exe)). | Dê dois cliques em **Estação-ai** na Área de Trabalho ou use o Menu Iniciar. |
 
 O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (sem janela isolada de app e sem interferir nas outras abas do navegador).
 
