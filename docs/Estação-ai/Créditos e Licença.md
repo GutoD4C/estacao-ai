@@ -18,7 +18,7 @@ Os seguintes módulos e componentes centrais do repositório têm como base o tr
 - **`crates/ai-memory-workstream`**: adaptadores nativos para sessões gerenciadas (`estacao-ai run`).
 - **Base de `crates/ai-memory-web` e `crates/ai-memory-cli`**: servidor HTTP/autenticação, visualização de memória/wiki e comandos de CLI do motor de memória.
 
-### O que foi adicionado na Estação I.A
+### O que foi adicionado na Estação I.A (Gustavo Ribeiro)
 
 Sobre essa base, a **Estação I.A** adiciona a camada visual (**Obsidian Glass**) e de orquestração multi-agentes (em `crates/ai-memory-web/src/estacao/` e ativos associados):
 
@@ -33,11 +33,12 @@ Sobre essa base, a **Estação I.A** adiciona a camada visual (**Obsidian Glass*
 
 ## Licença MIT
 
-O texto legal oficial encontra-se no arquivo [`LICENSE`](../../LICENSE) na raiz do repositório. Abaixo consta a licença MIT conforme deixada por Fabio Akita:
+O texto legal oficial encontra-se no arquivo [`LICENSE`](../../LICENSE) na raiz do repositório, preservando a licença MIT original de **Fabio Akita** (`ai-memory`) em conjunto com os direitos autorais de **Gustavo Ribeiro** sobre as adições da **Estação I.A**:
 
 > **Licença MIT**
 >
 > **Direitos autorais (c) 2026 Fabio Akita**
+> **Direitos autorais (c) 2026 Gustavo Ribeiro**
 >
 > Fica concedida permissão, gratuitamente, a qualquer pessoa que obtenha uma cópia deste software e arquivos de documentação associados (o "Software"), para lidar no Software sem restrições, incluindo, sem limitação, os direitos de usar, copiar, modificar, mesclar, publicar, distribuir, sublicenciar e/ou vender cópias do Software e permitir que as pessoas a quem o Software é fornecido o façam, sujeito às seguintes condições:
 >

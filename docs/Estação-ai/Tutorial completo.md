@@ -1,16 +1,16 @@
 # Tutorial da Estação I.A
 
-Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.0.2**.
+Este guia acompanha uma sessão de exemplo, da instalação à primeira tarefa. A versão atual do sistema é a **1.0.3**.
 
 ## 1. Instalação e execução
 
-**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.0.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/estacao-ai_1.0.2_amd64.deb)
+**Debian ou Ubuntu amd64.** Abra o pacote na central de aplicativos ou, na pasta do download, execute o comando abaixo. O APT resolve as dependências e instala o atalho no menu de aplicativos e na área de trabalho. [Baixar o pacote Debian 1.0.3](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.3/estacao-ai_1.0.3_amd64.deb)
 
 ```sh
-sudo apt install ./estacao-ai_1.0.2_amd64.deb
+sudo apt install ./estacao-ai_1.0.3_amd64.deb
 ```
 
-**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.0.2](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.2/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
+**Windows 10 e 11 x64.** Baixe e execute o [instalador Windows (.exe) 1.0.3](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.3/Estacao-ai-Setup-win10-11-x64.exe) com sua conta habitual (sem precisar compilar nem usar comandos; também disponível como [executável portátil](https://github.com/GutoD4C/estacao-ai/releases/download/estacao-1.0.3/Estacao-ai-win10-11-x64.exe)) e abra **Estação-ai** na Área de Trabalho ou no Menu Iniciar.
 
 O instalador cria o atalho executando `estacao-ai app`. Ele inicia o serviço local em loopback (`127.0.0.1:49374`, usado apenas pelo painel web, MCP e hooks locais) e abre a **Estação I.A em uma guia normal do seu navegador padrão** (Google Chrome, Edge ou Firefox, sem janela isolada). Você também pode acessar diretamente em [http://127.0.0.1:49374/web/chat](http://127.0.0.1:49374/web/chat). Quando houver uma nova release no GitHub, o topo do painel exibe o botão **Atualizar agora** com verificação `SHA256SUMS.txt`.
 
@@ -110,4 +110,4 @@ Os agentes utilizam o sistema de memória persistente da Estação:
 | O QR Code NIP-46 expirou | Limite de tempo de segurança (2 minutos) atingido | Clique em gerar novo QR Code e aprove a autorização no aplicativo do celular. |
 | Precisa atualizar para a última versão | Nova release disponível no GitHub | Clique em **Atualizar agora** na barra superior do painel ou execute `estacao-ai upgrade`. |
 
-Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.0.2](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.2).
+Os pacotes oficiais, notas de atualização e somas de verificação SHA-256 estão disponíveis na [página de releases da versão 1.0.3](https://github.com/GutoD4C/estacao-ai/releases/tag/estacao-1.0.3).

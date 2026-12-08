@@ -11,11 +11,11 @@ Fabio Akita no projeto ai-memory (crates `ai-memory-core`, `ai-memory-store`,
 `ai-memory-hooks`, `ai-memory-workstream`, base de `ai-memory-web` e
 `ai-memory-cli`).
 
-A Estação I.A acrescenta a camada de orquestração multi-agentes (salas de chat
-2D e Chalé 3D com personagens caninos e estante de conhecimento, projetos 2D
-coordenados pelo Pensador, quadro de tarefas, Multi-Terminal, identidade e
-compartilhamento via Nostr, detecção de CLIs de IA e consumo) e distribui o
-binário `estacao-ai`.
+A Estação I.A (desenvolvida por Gustavo Ribeiro) acrescenta a camada de
+orquestração multi-agentes (salas de chat 2D e Chalé 3D com personagens
+caninos e estante de conhecimento, projetos 2D coordenados pelo Pensador,
+quadro de tarefas, Multi-Terminal, identidade e compartilhamento via Nostr,
+detecção de CLIs de IA e consumo) e distribui o binário `estacao-ai`.
 
 ================================================================================
 Licença MIT (Texto original em LICENSE — tradução em português abaixo)
@@ -24,6 +24,7 @@ Licença MIT (Texto original em LICENSE — tradução em português abaixo)
 Licença MIT
 
 Direitos autorais (c) 2026 Fabio Akita
+Direitos autorais (c) 2026 Gustavo Ribeiro
 
 Fica concedida permissão, gratuitamente, a qualquer pessoa que obtenha uma cópia
 deste software e arquivos de documentação associados (o "Software"), para lidar

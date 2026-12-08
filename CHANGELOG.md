@@ -4,9 +4,15 @@ Todas as mudanças relevantes da **Estação I.A** são documentadas neste arqui
 
 O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o projeto adota [Versionamento Semântico](https://semver.org/spec/v2.0.0.html).
 
-> A Estação I.A é baseada no projeto [ai-memory](https://github.com/akitaonrails/ai-memory), criado por **Fabio Akita** sob a **Licença MIT** (`Copyright (c) 2026 Fabio Akita`). Veja [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) e [`docs/Estação-ai/Créditos e Licença.md`](docs/Estação-ai/Créditos%20e%20Licença.md).
+> A Estação I.A é baseada no projeto [ai-memory](https://github.com/akitaonrails/ai-memory), criado por **Fabio Akita** sob a **Licença MIT** (`Copyright (c) 2026 Fabio Akita`), com extensões e camada multi-agentes desenvolvidas por **Gustavo Ribeiro** (`Copyright (c) 2026 Gustavo Ribeiro`), igualmente sob a **Licença MIT**. Veja [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) e [`docs/Estação-ai/Créditos e Licença.md`](docs/Estação-ai/Créditos%20e%20Licença.md).
 
 ## [Unreleased]
+
+## [1.0.3] — 2026-12-08
+
+### Changed
+
+- Atualizados [`LICENSE`](LICENSE), [`plugins/codex/LICENSE`](plugins/codex/LICENSE), [`plugins/claude-code/LICENSE`](plugins/claude-code/LICENSE), [`NOTICE`](NOTICE), [`Cargo.toml`](Cargo.toml), [`README.md`](README.md) e [`docs/Estação-ai/Créditos e Licença.md`](docs/Estação-ai/Créditos%20e%20Licença.md) para preservar a licença MIT original de **Fabio Akita** (`Copyright (c) 2026 Fabio Akita`) em conjunto com os direitos autorais de **Gustavo Ribeiro** (`Copyright (c) 2026 Gustavo Ribeiro`).
 
 ## [1.0.2] — 2026-12-04
 
