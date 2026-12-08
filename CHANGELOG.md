@@ -8,6 +8,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.0.5] — 2026-12-08
+
+### Added
+
+- Adicionada Política de Segurança ([`SECURITY.md`](SECURITY.md)) e barra de links rápidos padronizada no cabeçalho do [`README.md`](README.md), alinhando o repositório ao padrão documental adotado nos projetos de Gustavo Ribeiro.
+
 ## [1.0.4] — 2026-12-08
 
 ### Changed
