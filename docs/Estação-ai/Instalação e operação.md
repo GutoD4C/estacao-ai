@@ -5,7 +5,7 @@ data-base: 04/12/2026
 # Instalação e operação
 
 ## Uso do dia a dia
-A Estação-ai (versão **1.0.3**) roda localmente em `http://127.0.0.1:49374/web/chat` e usa **Nostr** para autenticação, presença e compartilhamento seguro de salas e projetos.
+A Estação-ai (versão **1.0.4**) roda localmente em `http://127.0.0.1:49374/web/chat` e usa **Nostr** para autenticação, presença e compartilhamento seguro de salas e projetos.
 
 1. **Instale** usando o instalador nativo (`.exe` para Windows 10/11 x64 ou `.deb` para Debian/Ubuntu amd64) ou compile a partir do código.
 2. **Abra** pelo atalho **Estação-ai** (que executa `estacao-ai app`). O atalho inicia o serviço local em segundo plano (`127.0.0.1:49374`) e abre a Estação I.A em uma **guia normal do seu navegador padrão** (Chrome, Edge, Firefox — sem janela isolada de aplicativo e sem interferir nas outras abas).

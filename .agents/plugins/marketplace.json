@@ -10,7 +10,7 @@
         "source": "git-subdir",
         "url": "https://github.com/GutoD4C/estacao-ai.git",
         "path": "plugins/codex",
-        "ref": "estacao-1.0.3"
+        "ref": "estacao-1.0.4"
       },
       "policy": {
         "installation": "AVAILABLE",

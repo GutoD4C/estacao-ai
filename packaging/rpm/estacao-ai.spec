@@ -1,6 +1,6 @@
 Name:           estacao-ai
 # The release workflow replaces this placeholder from Cargo.toml.
-Version:        1.0.3
+Version:        1.0.4
 Release:        1
 Summary:        Local-first long-term memory MCP server for AI coding agents
 License:        MIT

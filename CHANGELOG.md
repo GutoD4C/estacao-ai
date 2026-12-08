@@ -8,6 +8,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e o pro
 
 ## [Unreleased]
 
+## [1.0.4] — 2026-12-08
+
+### Changed
+
+- Adicionado o ícone oficial da **Estação I.A** (`docs/logo.png`) no cabeçalho do [`README.md`](README.md).
+
 ## [1.0.3] — 2026-12-08
 
 ### Changed
